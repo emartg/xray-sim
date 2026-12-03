@@ -74,7 +74,6 @@ if(XRSIM_BUILD_XRAY)
 	# Build the core library alone, without a GLFW of its own: the Engine provides the window and the OpenGL context,
 	# and GLEW (never GLAD, which would duplicate the symbols of the Engine's loader) is initialized after the Engine's
 	set(BUILD_SIMPLEGVXR OFF)
-	set(BUILD_WRAPPERS OFF)
 	set(USE_GLFW OFF)
 	set(USE_GLEW ON)
 
