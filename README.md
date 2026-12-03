@@ -6,7 +6,7 @@
 [![CMake](https://img.shields.io/badge/CMake-%E2%89%A53.26-brightgreen.svg)](https://cmake.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Engine](https://img.shields.io/badge/Engine-v0.9.0-informational.svg)](https://github.com/emartg/opengl-graphics-engine/releases/tag/v0.9.0)
-[![gVirtualXRay](https://img.shields.io/badge/gVirtualXRay-23591ef-informational.svg)](https://github.com/emartg/gvirtual-xray/tree/23591ef67398f750c18473aa0e65a22883992abc)
+[![gVXR](https://img.shields.io/badge/gVXR-v0.1.0-informational.svg)](https://github.com/emartg/gvirtual-xray/releases/tag/v0.1.0)
 
 Desktop application that uses a custom OpenGL graphics engine, the gVirtualXRay library and ImGui, among other tools and libraries.
 It allows radiology professionals and students to test X-ray scanning and imaging in a virtual environment.
@@ -38,14 +38,13 @@ The simulator depends on the engine and on gVirtualXRay. The engine never depend
 
 ## Getting the Sources
 
-gVirtualXRay stores large assets with Git LFS, so [install Git LFS](https://git-lfs.com) before cloning:
+Clone the repository with its submodules:
 
 ```
-git lfs install
 git clone --recurse-submodules https://github.com/emartg/xray-sim.git
 ```
 
-If the repository was cloned without `--recurse-submodules`, run `git submodule update --init --recursive`. The engine's resources and the LFS assets are large (hundreds of megabytes), so the first clone takes a while.
+If the repository was cloned without `--recurse-submodules`, run `git submodule update --init --recursive`. The engine's resources are large (hundreds of megabytes), so the first clone takes a while.
 
 ## Status
 

@@ -9,12 +9,12 @@ Linux its dependencies are the system packages, and on Windows they are built by
 
 ## Prerequisites
 
-- **Operating System:** Windows or Linux. macOS is not supported, since it only provides OpenGL up to 4.1.
+- **Operating System:** Windows or Linux, on x86-64 (gVirtualXRay has the prebuilt xraylib of these two only; `-DXRSIM_BUILD_XRAY=OFF` builds without it). macOS is not supported, since it only provides OpenGL up to 4.1.
 - **GPU and drivers:** OpenGL 4.5 core profile support (a recent Mesa on Linux is enough, including the `llvmpipe` software renderer).
 - **Compiler:** MSVC from Visual Studio 2022/2026, or GCC from a MinGW installation on Windows; GCC or Clang on Linux. The code is built as C++23, the standard of gVirtualXRay and of the Engine. The continuous integration uses GCC 13.3 and Clang 18.1 (Ubuntu 24.04), MSVC 14.51 (Visual Studio 2026) with Ninja, and MinGW GCC 15.2.
 - **CMake:** 3.26 or newer (the minimum of gVirtualXRay), which also covers the presets in `CMakePresets.json`.
 - **vcpkg (Windows):** a Git clone of [vcpkg](https://github.com/microsoft/vcpkg), with the `VCPKG_ROOT` environment variable pointing to it.
-- **Git and Git LFS:** to clone the repository and its submodules (the configuration of gVirtualXRay checks that Git LFS is installed).
+- **Git:** to clone the repository and its submodules.
 
 ## Getting the Sources
 
@@ -24,7 +24,7 @@ The engine and gVirtualXRay are Git submodules, so clone the repository with its
 git submodule update --init engine gvirtual-xray
 ```
 
-CMake stops with a message if the engine, or gVirtualXRay when the X-ray part is on, is missing. The build does not need the Git LFS files of gVirtualXRay (data and assets): set the environment variable `GIT_LFS_SKIP_SMUDGE=1` before fetching the submodule to skip them.
+CMake stops with a message if the engine, or gVirtualXRay when the X-ray part is on, is missing.
 
 ## The Submodules Must Be at the Recorded Commits
 
@@ -244,9 +244,9 @@ The pinned Engine (v0.9.0) builds the projection of its camera from the size of 
 
 The configuration stops while vcpkg builds a package, with `download from ... had an unexpected hash` and the expected and the actual SHA512: the archive that the port downloads changed on its host, so the hash that the port records at the `builtin-baseline` of `vcpkg.json` no longer matches (a warm binary cache hides it until the package is built again). It is fixed in the repository, by moving the baseline to the vcpkg commit that fixes the port; until then, an older build folder or the binary cache still has the package. Your vcpkg clone must contain the baseline that `vcpkg.json` names (`git -C $env:VCPKG_ROOT pull`).
 
-### The configuration of gVirtualXRay stops at `BinaryLibFiles` with `The system cannot find the path specified`
+### The configuration of gVirtualXRay stops at the download of `gzip` (Windows)
 
-On Windows, gVirtualXRay downloads a `gzip` when none is found, and a failed download leaves an empty file, so the build stops far from the cause. Put a `gzip.exe` on the `PATH` (Git for Windows has one, with `msys-2.0.dll`, in `C:\Program Files\Git\usr\bin`; copy both to a folder of their own and add that folder, so that the other tools of Git do not hide yours) and configure again with `--fresh`.
+The build of gVirtualXRay compresses its shaders with `gzip`. On Windows, when no `gzip` is on the `PATH`, its configuration downloads one, and it stops with `gzip could not be downloaded from ...` or `The file downloaded from ... is not an archive with bin/gzip.exe` when that download fails or gives another file. Put a `gzip.exe` on the `PATH` (Git for Windows has one, with `msys-2.0.dll`, in `C:\Program Files\Git\usr\bin`; copy both to a folder of their own and add that folder, so that the other tools of Git do not hide yours), or give its path with `-DGZIP_TOOL=<path>`, and configure again: nothing is downloaded then. A build folder that recorded a `gzip` that no longer exists looks for one again at its next configuration.
 
 ### The tests crash right after `Creating Core instance...`
 
