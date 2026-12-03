@@ -11,11 +11,11 @@ config:
     topPadding: 60
     sectionFontSize: 14
 ---
-%% The prototype of the simulator, from 2026-11-05 (the first merge after the gap that ends the foundations) to the merge of the command
-%% line option that sets the start view. Each bar is a group of related merges of the main branch (git log --first-parent), from the first to the last day of the
-%% group, named by the work done. Kept by hand: the release v0.1.0 gets its bar when it is merged.
+%% The prototype of the simulator, from 2026-11-05 (the first merge after the gap that ends the foundations) to the release v0.1.0.
+%% Each bar is a group of related merges of the main branch (git log --first-parent), from the first to the last day of the
+%% group, named by the work done. Kept by hand: the release v0.1.0 has its bar on the day of its merge.
 gantt
-    title The simulator: the prototype (5 to 25 Nov 2026)
+    title The simulator: the prototype and release v0.1.0 (5 Nov to 3 Dec 2026)
     dateFormat YYYY-MM-DD
     axisFormat %d %b
     tickInterval 1week
@@ -33,6 +33,7 @@ gantt
     The adapter on the Engine's context          :done, 2026-11-09, 2026-11-10
     The adapter kept alive, updated in place     :done, 2026-11-09, 2026-11-10
     Its resize test, and the resize in place     :done, 2026-11-21, 2026-11-24
+    Its first release, v0.1.0, without Git LFS   :done, 2026-12-03, 2026-12-04
 
     section Scene and controls
     Picking and materials                        :done, 2026-11-09, 2026-11-10
@@ -50,3 +51,7 @@ gantt
     The UML diagrams                             :done, 2026-11-24, 2026-11-25
     Frame, data, dependency diagrams, charts     :done, 2026-11-24, 2026-11-25
     README badges and captures                   :done, 2026-11-25, 2026-11-26
+    The whole setup in the README, the documents :done, 2026-11-26, 2026-11-27
+
+    section Release
+    Release v0.1.0                               :done, 2026-12-03, 2026-12-04
