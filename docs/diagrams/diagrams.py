@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Check and render the diagrams of docs/diagrams/.
 
-The same script as the one of the Engine (opengl-graphics-engine, docs/diagrams/diagrams.py at e363d5e), copied unchanged except for
+The same script as the one of the Engine (opengl-graphics-engine, docs/diagrams/diagrams.py at 4df7977), copied unchanged except for
 this paragraph, so that the Engine, gVirtualXRay, and the simulator check and render their diagrams in the same way.
 
 Every diagram is a pair in a subfolder: <name>.mmd (the Mermaid source, the file to edit) and <name>.png (the rendered image).
 The images that do not have a source yet are listed in pending_sources.txt, and the list can only shrink.
 
-    python docs/diagrams/diagrams.py check    every .png has its .mmd and every .mmd has its .png (no tools needed; used by the CI)
+    python docs/diagrams/diagrams.py check    every .png has its .mmd and every .mmd has its .png, and no ignore rule of Git leaves one
+                                              of them out (used by the CI; without Git, the ignored files are not checked)
     python docs/diagrams/diagrams.py render   regenerate every .png with the pinned Mermaid command-line tool (needs Node.js)
 
 The environment variable DIAGRAMS_MMDC names an installed mmdc program to use instead of npx, and DIAGRAMS_PUPPETEER_CONFIG names
@@ -54,6 +55,21 @@ def read_pending():
 	return pending
 
 
+def find_ignored(paths):
+	"""The paths, relative to the diagrams folder, that an ignore rule of Git matches and that are not tracked, so that "git add -A"
+	would leave them out. Returns that list and None, or None and the reason when Git cannot tell."""
+	git = shutil.which("git")
+	if not git:
+		return None, "Git was not found"
+	# one call for every path, separated by null characters; the paths are relative, so that Git finds them from the folder itself
+	result = subprocess.run([git, "check-ignore", "-z", "--stdin"], cwd=ROOT, capture_output=True,
+		input=b"".join(os.fsencode(path) + b"\0" for path in paths))
+	if result.returncode not in (0, 1):  # 0: some are ignored, 1: none is; anything else is a failure (e.g., not a repository)
+		errors = result.stderr.decode(errors="replace").strip().splitlines()
+		return None, errors[0] if errors else "git check-ignore ended with the code %d" % result.returncode
+	return [os.fsdecode(path) for path in result.stdout.split(b"\0") if path], None
+
+
 def check():
 	sources = find_files(".mmd")
 	images = find_files(".png")
@@ -67,6 +83,14 @@ def check():
 		problems.append("%s.png is listed in pending_sources.txt but has its %s.mmd (remove the line)" % (name, name))
 	for name in sorted(pending - images):
 		problems.append("%s.png is listed in pending_sources.txt but does not exist (remove the line)" % name)
+	# an ignored file is not committed, and a new checkout (like the one of the CI) does not have it, so only a local check sees it
+	ignored, reason = find_ignored(sorted([name + ".mmd" for name in sources] + [name + ".png" for name in images]))
+	if ignored is None:
+		print("[WARNING::DIAGRAMS::check] The ignored files were not checked: " + reason)
+	else:
+		for path in ignored:
+			problems.append("%s is ignored by Git, so it would not be committed (to see the rule: git check-ignore -v docs/diagrams/%s)" %
+				(path, path))
 	for name in sorted(sources & images):
 		with open(os.path.join(ROOT, name + ".png"), "rb") as image:
 			if image.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:

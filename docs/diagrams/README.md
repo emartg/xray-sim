@@ -54,14 +54,17 @@ The environment variable `DIAGRAMS_PUPPETEER_CONFIG` names a Puppeteer configura
 python docs/diagrams/diagrams.py check
 ```
 
-stops with an error when a `.png` has no `.mmd` and is not listed in `pending_sources.txt`, when a `.mmd` has no `.png` (the image was not rendered), when a listed image already has its `.mmd` or does not exist (the line is removed), when an image is not a PNG file, or when a source is empty. It needs only Python and runs in the workflow `diagrams.yml` on every pull request and push to `main`, in a few seconds. It does not check that an image is up to date with its source: that is what rendering and reviewing before a release is for.
+stops with an error when a `.png` has no `.mmd` and is not listed in `pending_sources.txt`, when a `.mmd` has no `.png` (the image was not rendered), when a listed image already has its `.mmd` or does not exist (the line is removed), when an image is not a PNG file, when a source is empty, or when Git ignores a source or an image that it does not track. It needs only Python (and Git for the ignored files) and runs in the workflow `diagrams.yml` on every pull request and push to `main`, in a few seconds. It does not check that an image is up to date with its source: that is what rendering and reviewing before a release is for.
+
+**Ignored files.** An ignore rule can match the path of a diagram without anyone noticing: the rules of `.gitignore` for build output ignore any folder named `release`, `debug`, `logs`, or `build`, for example, so `git add -A` would leave a diagram in `docs/diagrams/release/` out without a message. The check names each such file, and `git check-ignore -v <path>` shows the rule that matches it (rename the file or its folder, or change the rule). A file that Git already tracks is not reported, even if a rule matches it, because its changes are committed. Run the check on the machine where the diagram is made: the workflow cannot see a file that was never committed. Without Git, or when Git cannot answer (outside a repository, for example), the check prints a warning that says why it skipped this part, and does the rest.
 
 ## Adding a diagram
 
 1. Write `docs/diagrams/<subfolder>/<name>.mmd` (names in lowercase with underscores) from the code, not from memory, and add its line to the index above.
 2. Render it with `python docs/diagrams/diagrams.py render` and look at the image. Commit only the image of a diagram whose source changed and whose render is more accurate or clearer (see the note on rendering).
 3. If the image was in `pending_sources.txt`, remove its line.
-4. Commit the `.mmd` and the `.png` together, in a `docs/` commit of its own (never with code), and show the image in the documentation where it belongs.
+4. Run `python docs/diagrams/diagrams.py check` (see Checking: it also tells if Git ignores a new file).
+5. Commit the `.mmd` and the `.png` together, in a `docs/` commit of its own (never with code), and show the image in the documentation where it belongs.
 
 Choose the Mermaid diagram type for the layout that the diagram needs: a `flowchart` places the boxes by itself, and a `block-beta` diagram places every box in a grid that the source writes (the Engine's dependency diagram uses it: the targets are stacked in the middle and each one has its libraries beside it, never more than one row away, so that no arrow crosses a box and the image stays compact). Arrows go straight between the centers of two boxes, so keep a box off the line between two others. A block diagram has no `linkStyle`, so the kind of an arrow is written as the text on it.
 

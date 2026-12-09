@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `python docs/diagrams/diagrams.py check` also reports a diagram source or image that Git ignores and does not track yet, which `git add -A` would leave out without a message (for example, anything in a folder named `release`, `debug`, `logs`, or `build`, which the `.gitignore` of the repository ignores); without Git, or when Git cannot answer, it warns that it skipped this part. It is the Engine's check, copied.
+
 ## [0.1.0] - 2026-12-03
 
 The first release of the simulator, a prototype: the Engine draws a scene of simple shapes and the X-ray tube, gVirtualXRay computes the X-ray image of the same scene on the Engine's OpenGL context, and windows of the GUI change the objects and the X-ray setup, with the image computed again as the values change. It is built on the Engine v0.9.0 and on gVXR v0.1.0 (a downstream copy of gVirtualXRay 2.1.0), pinned as Git submodules. The beam is monochromatic (one energy, in keV), and the controls are free geometry: their limits only keep the scene valid and carry no clinical meaning. The medical features are not part of this release.
