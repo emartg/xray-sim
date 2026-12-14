@@ -2,8 +2,8 @@
  * Scene_Builder.h
  * This file defines the Scene_Builder class, which fills the Engine's scene from the simulator's description of a scene:
  * the camera, the lights, and a shape node for each object, drawn with the Engine's forward rendering. The geometry,
- * the transform, and the colour of each node come from the Scene, which also feeds the X-ray meshes. The Engine's view is drawn in
- * decimetres (see VIEW_UNITS_PER_CENTIMETRE), while the scene is in centimetres.
+ * the transform, and the colour of each node come from the Scene, which also feeds the X-ray meshes. The Engine's view is in
+ * centimetres, as the scene is.
  */
 
 #pragma once
@@ -12,8 +12,6 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
-
-#include <glm/glm.hpp>
 
 #include "scene/Orbit_Camera.h"
 #include "scene/Scene.h"
@@ -26,20 +24,13 @@ class Scene_Builder
 public:
 	// Public Constants
 	// ----------------
-	// The scale of the Engine's 3D view: one unit of the Engine is 10 cm of the scene (a decimetre). The Engine (v0.9.0) draws only what
-	// is between 0.1 and 100 units from the camera, so in centimetres it could not show anything farther than 1 m, and the X-ray tube
-	// and its detector span 1.5 m or more; in decimetres the view reaches from 1 cm to 10 m. Only the Engine's view is scaled: the
-	// scene, its controls, and the X-ray image stay in centimetres
-	static constexpr float VIEW_UNITS_PER_CENTIMETRE{ 0.1f };
+	// The clip planes of the Engine's camera, in centimetres: the view draws what is between 1 cm and 100 m from the camera, which
+	// holds the whole X-ray setup (a tube up to 3 m from the centre of the scene and its detector) with room to spare. The far plane is
+	// 10^4 times the near one, ten times the ratio of the Engine's defaults (0.1 and 100), and the depth of the scene stays exact enough
+	static constexpr float NEAR_PLANE{ 1.0f }, FAR_PLANE{ 10000.0f };
 
 	// Public Static Methods
 	// ---------------------
-	// Converts a position or a scale of the scene (in centimetres) to the units of the Engine's view
-	static glm::vec3 to_view(const std::array<float, 3>& values);
-
-	// Converts a position of the Engine's view to centimetres of the scene
-	static std::array<float, 3> from_view(const glm::vec3& position);
-
 	// Gives a node its colour (red, green, blue, alpha), as the two overrides of its material: the colour and the opacity
 	static void set_node_colour(Node& node, const std::array<float, 4>& colour);
 

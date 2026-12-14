@@ -33,9 +33,15 @@ std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine
 	// the camera: at the start view if there is one, and by default 40 cm in front of the objects, 12 cm above them, looking slightly
 	// down (the default yaw looks along -z)
 	const Orbit_Camera view = start_view.value_or(Orbit_Camera{ { 0.0f, 12.0f, 40.0f }, -90.0f, -15.0f });
-	auto camera = std::make_shared<Camera>("Camera", to_view(view.position), glm::vec3{ 0.0f, 1.0f, 0.0f }, view.yaw, view.pitch);
+	const glm::vec3    position{ view.position[0], view.position[1], view.position[2] };
+	auto               camera = std::make_shared<Camera>("Camera", position, glm::vec3{ 0.0f, 1.0f, 0.0f }, view.yaw, view.pitch);
 	camera->set_name(String_Utils::generate_id_prefixed_name(camera));
 	scene_manager->set_camera(camera);
+
+	// the Engine's view in centimetres: the unit first (it gives the camera the defaults of that unit, 10 cm and 100 m), then the
+	// near plane of the simulator, closer for a close look at the objects
+	scene_manager->set_units_per_metre(100.0f);
+	camera->set_clip_planes(NEAR_PLANE, FAR_PLANE);
 	node_manager->add_node(std::move(camera));
 
 	// a directional light from above, in front, and to the right
@@ -44,13 +50,12 @@ std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine
 		glm::vec3{ 0.25f },                   // ambient colour
 		glm::vec4{ 1.0f, 1.0f, 0.95f, 1.0f }, // diffuse colour
 		glm::vec3{ 1.0f },                    // specular colour
-		to_view({ 10.0f, 30.0f, 20.0f }),     // position
+		glm::vec3{ 10.0f, 30.0f, 20.0f },     // position
 		glm::vec3{ -0.3f, -0.8f, -0.5f });    // direction
 	light->set_name(String_Utils::generate_id_prefixed_name(light));
 	node_manager->add_node(std::move(light));
 
-	// a node for each object, with the geometry of the scene (in centimetres) and its transform in the units of the view: the scale of the
-	// node also converts the vertices to decimetres
+	// a node for each object, with the geometry and the transform of the scene (in centimetres, as the view is)
 	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
 	std::vector<std::uint32_t>         node_ids;
 	node_ids.reserve(scene.get_objects().size());
@@ -62,9 +67,9 @@ std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine
 			object.name,
 			object.shape.vertices,
 			object.shape.indices,
-			to_view(object.position),
+			glm::vec3{ object.position[0], object.position[1], object.position[2] },
 			glm::quat{ glm::radians(glm::vec3{ object.rotation[0], object.rotation[1], object.rotation[2] }) },
-			to_view(object.scale));
+			glm::vec3{ object.scale[0], object.scale[1], object.scale[2] });
 		set_node_colour(*node, material.albedo);
 		node->set_name(String_Utils::generate_id_prefixed_name(node));
 		node_ids.push_back(node->get_id());
@@ -72,17 +77,6 @@ std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine
 	}
 
 	return node_ids;
-}
-
-glm::vec3 Scene_Builder::to_view(const std::array<float, 3>& values)
-{
-	return glm::vec3{ values[0], values[1], values[2] } * VIEW_UNITS_PER_CENTIMETRE;
-}
-
-std::array<float, 3> Scene_Builder::from_view(const glm::vec3& position)
-{
-	const glm::vec3 centimetres = position / VIEW_UNITS_PER_CENTIMETRE;
-	return { centimetres.x, centimetres.y, centimetres.z };
 }
 
 void Scene_Builder::set_node_colour(Node& node, const std::array<float, 4>& colour)

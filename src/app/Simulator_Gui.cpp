@@ -34,30 +34,23 @@ namespace
 		return engine && engine->get_scene_manager() ? engine->get_scene_manager()->get_camera() : nullptr;
 	}
 
-	// Returns the position (in centimetres of the scene) and the angles of the Engine's camera
+	// Returns the position (in centimetres) and the angles of the Engine's camera
 	Orbit_Camera get_engine_view(const Camera& camera)
 	{
-		Orbit_Camera view;
-		view.position = Scene_Builder::from_view(camera.get_position());
-		view.yaw      = camera.get_yaw();
-		view.pitch    = camera.get_pitch();
+		Orbit_Camera    view;
+		const glm::vec3 position = camera.get_position();
+		view.position            = { position.x, position.y, position.z };
+		view.yaw                 = camera.get_yaw();
+		view.pitch               = camera.get_pitch();
 		return view;
 	}
 
-	// Gives the Engine's camera a position (in centimetres of the scene) and angles
+	// Gives the Engine's camera a position (in centimetres) and angles
 	void set_engine_view(Camera& camera, const Orbit_Camera& view)
 	{
-		// the angles: the camera computes its vectors again from its angles when it turns, so a turn of zero applies the new ones
 		camera.set_yaw(view.yaw);
 		camera.set_pitch(view.pitch);
-		camera.process_mouse_rotation(0.0f, 0.0f);
-
-		// the position: the camera of the Engine (v0.9.0) has no setter for it, so it moves there along its own vectors, across the
-		// view with its translation (in units of the scene, with a sensitivity of 1) and along the view with a step forward (its speed
-		// times a time, which can be negative)
-		const glm::vec3 movement = Scene_Builder::to_view(view.position) - camera.get_position();
-		camera.process_mouse_translation(glm::dot(movement, camera.get_right()), glm::dot(movement, camera.get_up()), 1.0f);
-		camera.process_keyboard(Camera_Movement::FORWARD, glm::dot(movement, camera.get_front()) / camera.get_movement_speed());
+		camera.set_position(glm::vec3{ view.position[0], view.position[1], view.position[2] });
 	}
 } // namespace
 
@@ -632,9 +625,8 @@ void Simulator_Gui::run_scene_change_test()
 		return;
 	}
 	const glm::quat expected_rotation{ glm::radians(glm::vec3{ 0.0f, 60.0f, 15.0f }) };
-	if (cube_node->get_position() != Scene_Builder::to_view({ cube_x, cube_y + 5.0f, 0.0f }) ||
-		std::abs(glm::dot(cube_node->get_rotation(), expected_rotation)) < 0.9999f ||
-		water_node->get_scale() != Scene_Builder::to_view({ 0.5f, 0.5f, 0.5f }))
+	if (cube_node->get_position() != glm::vec3{ cube_x, cube_y + 5.0f, 0.0f } ||
+		std::abs(glm::dot(cube_node->get_rotation(), expected_rotation)) < 0.9999f || water_node->get_scale() != glm::vec3{ 0.5f })
 	{
 		fail("The nodes did not take the position, the rotation, and the scale");
 		return;
@@ -803,13 +795,12 @@ void Simulator_Gui::run_camera_test()
 		return;
 	}
 
-	// the positions are compared in centimetres of the scene (the Engine's camera is in the units of the view)
+	// the positions are compared in centimetres, the unit of the scene and of the Engine's camera
 	const auto is_near = [](const glm::vec3& a, const std::array<float, 3>& b) {
 		return glm::length(a - glm::vec3{ b[0], b[1], b[2] }) < 1e-3f;
 	};
 	const auto camera_position = [&camera]() {
-		const std::array<float, 3> position = get_engine_view(*camera).position;
-		return glm::vec3{ position[0], position[1], position[2] };
+		return camera->get_position();
 	};
 	const auto distance_to_pivot = [this](const glm::vec3& position) {
 		return glm::length(position - glm::vec3{ camera_pivot[0], camera_pivot[1], camera_pivot[2] });
@@ -888,8 +879,8 @@ void Simulator_Gui::run_tube_display_test()
 			if (!node || node->get_is_visible() != (is_shown && Tube_Display::get_is_part_shown(style, part)))
 				return false;
 			const Tube_Display::Part_Placement placement = Tube_Display::get_placement(setup, style, part);
-			if (glm::length(node->get_position() - Scene_Builder::to_view(placement.centre)) > 1e-4f ||
-				glm::length(node->get_scale() - Scene_Builder::to_view(placement.size)) > 1e-4f)
+			if (glm::length(node->get_position() - glm::vec3{ placement.centre[0], placement.centre[1], placement.centre[2] }) > 1e-3f ||
+				glm::length(node->get_scale() - glm::vec3{ placement.size[0], placement.size[1], placement.size[2] }) > 1e-3f)
 				return false;
 			const glm::vec3 axis = node->get_rotation() * glm::vec3{ 0.0f, 0.0f, 1.0f };
 			if (glm::length(axis - glm::vec3{ placement.axes[2][0], placement.axes[2][1], placement.axes[2][2] }) > 1e-4f)
@@ -911,7 +902,7 @@ void Simulator_Gui::run_tube_display_test()
 	}
 	const std::shared_ptr<Node> plate = node_manager->get_node_by_id(tube_display->get_node_ids()[Tube_Display::PLATE]);
 	std::cout << "[INFO::SIMULATOR_GUI::run_tube_display_test] the detector plate is at (" << plate->get_position().x << ", "
-			  << plate->get_position().y << ", " << plate->get_position().z << ") in the units of the view" << std::endl;
+			  << plate->get_position().y << ", " << plate->get_position().z << ") cm" << std::endl;
 
 	// another setup, the tube beside and above the scene, aimed at its centre, with the detector rolled; and another style, the volume
 	// hidden, a transparent red plate, green edges through the volume's colour, and a wider housing

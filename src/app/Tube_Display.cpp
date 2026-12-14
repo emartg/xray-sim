@@ -186,11 +186,10 @@ void Tube_Display::place_nodes(const Xray_Setup& setup, const Tube_Display_Style
 			continue;
 
 		const Part_Placement placement = get_placement(setup, style, part);
-		node->set_position(Scene_Builder::to_view(placement.centre));
+		node->set_position(to_vector(placement.centre));
 		node->set_rotation(
 			glm::quat_cast(glm::mat3{ to_vector(placement.axes[0]), to_vector(placement.axes[1]), to_vector(placement.axes[2]) }));
-		node->set_scale(
-			Scene_Builder::to_view(placement.size)); // the scale of the node also converts the vertices to the units of the view
+		node->set_scale(to_vector(placement.size));
 	}
 }
 

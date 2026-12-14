@@ -13,10 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The Engine is pinned at its release v0.10.0 (it was v0.9.0). It needs `nlohmann-json`, now in `vcpkg.json`, in the packages of the Linux CI, and in the package list of the build instructions. The colour and the opacity of a node are now the two overrides of its material, which the Engine's v0.10.0 asks for (`Scene_Builder::set_node_colour` and `get_node_colour`); the scene looks the same.
+- The 3D view is in centimetres, as the scene is: the Engine's `Scene_Manager::set_units_per_metre(100)`, with the clip planes of the camera at 1 cm and 100 m (`Camera::set_clip_planes`, `Scene_Builder::NEAR_PLANE` and `FAR_PLANE`); it was drawn in decimetres, from 1 cm to 10 m, because the Engine's v0.9.0 drew only between 0.1 and 100 units. `Scene_Builder::VIEW_UNITS_PER_CENTIMETRE`, `to_view`, and `from_view` are removed. The camera of the 3D view is placed with the Engine's `Camera::set_position`, `set_yaw`, and `set_pitch`, which replace a translation, a step forward, and a turn of zero.
 
 ### Fixed
 
 - Three known issues of v0.1.0, fixed by the Engine's v0.10.0: Delete and Escape typed into a field no longer delete the selected object or close the program, keys that the Engine does not use no longer print `Unknown key input` errors (which made a smoke test fail when a key reached its window), and a Debug build no longer aborts when its window is minimized. Their entries in the README and in the troubleshooting section of the build instructions are removed.
+- The 3D view draws the setup up to 100 m from its camera; it drew nothing farther than 10 m. The README's known issue keeps only the limit of the wheel (6 m).
 
 ## [0.1.0] - 2026-12-03
 
