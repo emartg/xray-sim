@@ -6,7 +6,7 @@
  * objects of the scene, so the X-ray image does not see them. The nodes follow the setup that the user chooses, and their look
  * (Tube_Display_Style: what is shown, the colours and the transparency, and the sizes) follows the user's display options; the whole
  * display is hidden when the user turns it off.
- * The lengths are in centimetres, like the rest of the scene (the nodes take them in the units of the view, see Scene_Builder).
+ * The lengths are in centimetres, like the rest of the scene and the Engine's view (see Scene_Builder).
  */
 
 #pragma once

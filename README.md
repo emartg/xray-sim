@@ -56,7 +56,7 @@ The simulator is built and tested on Linux (GCC and Clang) and on Windows (MinGW
 
 These limitations come from the way the simulator was written for the engine's v0.9.0, which could not do otherwise. The engine's v0.10.0, now pinned, can, and the simulator removes them in its next version.
 
-- **The 3D view draws nothing farther than 10 m from its camera**, and the wheel moves the camera at most 6 m from the point that it turns about. With the X-ray tube far from the centre of the scene, the parts of the setup beyond 10 m are not drawn: bring the camera nearer to them. The X-ray image is not affected.
+- **The wheel moves the camera of the 3D view at most 6 m from the point that it turns about**, so with the X-ray tube far from the centre of the scene the whole setup may not fit in the view: move the camera across the view with the middle button to see each part. The X-ray image is not affected.
 - **The tube, the detector plate, and the beam of the 3D view can be selected** like objects (the engine outlines them, and the `Scene` window shows no object), and Delete removes the selected part only until the next frame. Click an object to select it.
 
 gVXR's own known issues ([docs/limitations.md of its v0.1.0](https://github.com/emartg/gvirtual-xray/blob/v0.1.0/docs/limitations.md)) do not concern the simulator, which uses only its core library and saves no image; its prebuilt xraylib limits the simulator to Windows and Linux on x86-64.
