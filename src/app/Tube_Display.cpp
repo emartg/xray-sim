@@ -15,7 +15,6 @@
 #include "core/Core.h"
 #include "core/Node.h"
 #include "core/managers/Node_Manager.h"
-#include "core/managers/Selection_Manager.h"
 #include "core/model/Shape_Model.h"
 #include "core/utils/string/String_Utils.h"
 #include "scene/Shape_Factory.h"
@@ -53,9 +52,8 @@ void Tube_Display::update(const Xray_Setup& setup, bool is_shown, const Tube_Dis
 	Core* engine = Core::get_instance();
 	if (!engine || !engine->get_node_manager())
 		return;
-	auto& node_manager = engine->get_node_manager();
 
-	// hidden: the nodes that exist are hidden, and a selected one is no longer selected
+	// hidden: the nodes that exist are hidden
 	if (!is_shown)
 	{
 		if (was_shown)
@@ -64,11 +62,10 @@ void Tube_Display::update(const Xray_Setup& setup, bool is_shown, const Tube_Dis
 		return;
 	}
 
-	// shown: a node that does not exist (never created, or deleted in the Engine with the Delete key) is created, and the nodes are
-	// placed again and take their look again if one was created
+	// shown: the nodes are created the first time, and then placed and given their look
 	for (std::size_t part = 0; part < NODE_COUNT; ++part)
 	{
-		if (node_ids[part] == 0 || !node_manager->get_node_by_id(node_ids[part]))
+		if (node_ids[part] == 0)
 		{
 			create_node(part);
 			is_placed       = false;
@@ -170,7 +167,11 @@ void Tube_Display::create_node(std::size_t part)
 		: part == VOLUME                     ? Shape_Factory::make_pyramid()
 											 : Shape_Factory::make_cube(1.0f);
 
+	// the parts are drawn over the scene, but neither selected nor deleted: the Engine's picking leaves them out, so that a click on an
+	// object inside or behind the transparent volume of the beam selects that object, and the Delete key keeps them
 	auto node = std::make_shared<Shape_Model>(PART_NAMES[part], shape.vertices, shape.indices);
+	node->set_is_selectable(false);
+	node->set_is_deletable(false);
 	node->set_name(String_Utils::generate_id_prefixed_name(node));
 	node_ids[part] = node->get_id();
 	Core::get_instance()->get_node_manager()->add_node(std::move(node));
@@ -195,9 +196,7 @@ void Tube_Display::place_nodes(const Xray_Setup& setup, const Tube_Display_Style
 
 void Tube_Display::apply_look(bool is_shown, const Tube_Display_Style& style) const
 {
-	Core* engine            = Core::get_instance();
-	auto& node_manager      = engine->get_node_manager();
-	auto& selection_manager = engine->get_selection_manager();
+	auto& node_manager = Core::get_instance()->get_node_manager();
 	for (std::size_t part = 0; part < NODE_COUNT; ++part)
 	{
 		const std::shared_ptr<Node> node = node_ids[part] != 0 ? node_manager->get_node_by_id(node_ids[part]) : nullptr;
@@ -208,7 +207,5 @@ void Tube_Display::apply_look(bool is_shown, const Tube_Display_Style& style) co
 		node->set_is_visible(is_visible);
 		// an opacity below 1 makes the Engine draw it transparent
 		Scene_Builder::set_node_colour(*node, get_part_colour(style, part));
-		if (!is_visible && selection_manager && selection_manager->get_selected_node_id() == node_ids[part])
-			selection_manager->set_selected_node_id(0);
 	}
 }

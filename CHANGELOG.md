@@ -14,11 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The Engine is pinned at its release v0.10.0 (it was v0.9.0). It needs `nlohmann-json`, now in `vcpkg.json`, in the packages of the Linux CI, and in the package list of the build instructions. The colour and the opacity of a node are now the two overrides of its material, which the Engine's v0.10.0 asks for (`Scene_Builder::set_node_colour` and `get_node_colour`); the scene looks the same.
 - The 3D view is in centimetres, as the scene is: the Engine's `Scene_Manager::set_units_per_metre(100)`, with the clip planes of the camera at 1 cm and 100 m (`Camera::set_clip_planes`, `Scene_Builder::NEAR_PLANE` and `FAR_PLANE`); it was drawn in decimetres, from 1 cm to 10 m, because the Engine's v0.9.0 drew only between 0.1 and 100 units. `Scene_Builder::VIEW_UNITS_PER_CENTIMETRE`, `to_view`, and `from_view` are removed. The camera of the 3D view is placed with the Engine's `Camera::set_position`, `set_yaw`, and `set_pitch`, which replace a translation, a step forward, and a turn of zero.
+- The tube, the detector plate, the edges, and the volume of the beam in the 3D view are nodes that the Engine neither selects nor deletes (`Node::set_is_selectable(false)` and `set_is_deletable(false)`), so its picking goes through them. The simulator's own pick through the volume of the beam (`Simulator_Gui::resolve_pick_through_volume`, with `Scene::find_object_hit_by_ray` and `Orbit_Camera::get_ray_direction` and their tests) and the re-creation of a deleted part are removed. The view test checks the click through the volume from beside the beam, where it really crosses it (with the volume made selectable for the check, the same click must select the volume), and runs six frames.
 
 ### Fixed
 
 - Three known issues of v0.1.0, fixed by the Engine's v0.10.0: Delete and Escape typed into a field no longer delete the selected object or close the program, keys that the Engine does not use no longer print `Unknown key input` errors (which made a smoke test fail when a key reached its window), and a Debug build no longer aborts when its window is minimized. Their entries in the README and in the troubleshooting section of the build instructions are removed.
 - The 3D view draws the setup up to 100 m from its camera; it drew nothing farther than 10 m. The README's known issue keeps only the limit of the wheel (6 m).
+- The tube, the detector plate, and the beam of the 3D view can no longer be selected or deleted: a click on an object inside the beam selects the object, and the Delete key keeps them. Their entry in the README's known issues is removed.
 
 ## [0.1.0] - 2026-12-03
 
