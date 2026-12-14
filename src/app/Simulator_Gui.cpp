@@ -594,7 +594,7 @@ void Simulator_Gui::run_scene_change_test()
 		return;
 	}
 	const std::array<float, 4>& albedo = Scene_Material_Table::get_materials()[aluminium].albedo;
-	if (water_node->get_albedo() != glm::vec4{ albedo[0], albedo[1], albedo[2], albedo[3] })
+	if (Scene_Builder::get_node_colour(*engine, *water_node) != albedo)
 	{
 		fail("The node of the water sphere has not the colour of aluminium");
 		return;
@@ -894,8 +894,7 @@ void Simulator_Gui::run_tube_display_test()
 			const glm::vec3 axis = node->get_rotation() * glm::vec3{ 0.0f, 0.0f, 1.0f };
 			if (glm::length(axis - glm::vec3{ placement.axes[2][0], placement.axes[2][1], placement.axes[2][2] }) > 1e-4f)
 				return false;
-			const std::array<float, 4> colour = Tube_Display::get_part_colour(style, part);
-			if (node->get_albedo() != glm::vec4{ colour[0], colour[1], colour[2], colour[3] })
+			if (Scene_Builder::get_node_colour(*engine, *node) != Tube_Display::get_part_colour(style, part))
 				return false;
 		}
 		return true;
