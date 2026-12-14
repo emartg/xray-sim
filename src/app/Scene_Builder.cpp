@@ -16,7 +16,9 @@
 #include "core/light/Directional_Light.h"
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
+#include "core/material/Material.h"
 #include "core/model/Shape_Model.h"
+#include "core/renderer/Renderer.h"
 #include "core/utils/string/String_Utils.h"
 
 #include "scene/Scene_Material_Table.h"
@@ -60,10 +62,10 @@ std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine
 			object.name,
 			object.shape.vertices,
 			object.shape.indices,
-			glm::vec4{ material.albedo[0], material.albedo[1], material.albedo[2], material.albedo[3] },
 			to_view(object.position),
 			glm::quat{ glm::radians(glm::vec3{ object.rotation[0], object.rotation[1], object.rotation[2] }) },
 			to_view(object.scale));
+		set_node_colour(*node, material.albedo);
 		node->set_name(String_Utils::generate_id_prefixed_name(node));
 		node_ids.push_back(node->get_id());
 		node_manager->add_node(std::move(node));
@@ -81,4 +83,17 @@ std::array<float, 3> Scene_Builder::from_view(const glm::vec3& position)
 {
 	const glm::vec3 centimetres = position / VIEW_UNITS_PER_CENTIMETRE;
 	return { centimetres.x, centimetres.y, centimetres.z };
+}
+
+void Scene_Builder::set_node_colour(Node& node, const std::array<float, 4>& colour)
+{
+	node.set_material_override(Material::COLOR_PARAMETER, glm::vec3{ colour[0], colour[1], colour[2] });
+	node.set_material_override(Material::OPACITY_PARAMETER, colour[3]);
+}
+
+std::array<float, 4> Scene_Builder::get_node_colour(const Core& engine, const Node& node)
+{
+	const std::shared_ptr<Material> material = engine.get_renderer()->get_mesh_material(node, *node.get_meshes().front());
+	const glm::vec3                 colour   = material->get_color(node.get_material_overrides());
+	return { colour.r, colour.g, colour.b, material->get_opacity(node.get_material_overrides()) };
 }

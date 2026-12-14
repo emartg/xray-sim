@@ -19,6 +19,7 @@
 #include "scene/Scene.h"
 
 class Core;
+class Node;
 
 class Scene_Builder
 {
@@ -38,6 +39,13 @@ public:
 
 	// Converts a position of the Engine's view to centimetres of the scene
 	static std::array<float, 3> from_view(const glm::vec3& position);
+
+	// Gives a node its colour (red, green, blue, alpha), as the two overrides of its material: the colour and the opacity
+	static void set_node_colour(Node& node, const std::array<float, 4>& colour);
+
+	// Returns the colour (red, green, blue, alpha) that the Engine draws a node with: the one of its first mesh's material with the
+	// node's overrides. The Engine has to be initialised
+	static std::array<float, 4> get_node_colour(const Core& engine, const Node& node);
 
 	// Creates the camera (at the start view, or else looking at the objects from the front and above), a directional light, and a node
 	// for each object of the scene, and adds them to the Engine. The Engine has to be initialised. Returns the id of the node of each

@@ -45,7 +45,7 @@ The dependencies are the ones of the engine, declared in the `vcpkg.json` manife
 - **Linux:** the system packages. On Ubuntu:
 
 ```
-sudo apt-get install ninja-build libglfw3-dev libassimp-dev libglm-dev libgl-dev \
+sudo apt-get install ninja-build libglfw3-dev libassimp-dev libglm-dev nlohmann-json3-dev libgl-dev \
   libglu1-mesa-dev libegl-dev libglew-dev libtiff-dev libfreetype-dev zlib1g-dev libboost-dev libpng-dev libbz2-dev
 ```
 
@@ -165,7 +165,7 @@ git submodule status
 
 The first two commands must print nothing (otherwise commit the work in that folder first, or better, move it to a separate clone: Git refuses to switch over it), and `git submodule status` must show no `+` at the start of a line. Leave the folders there: the program reads the shaders and the resources of the Engine from `engine/` every time it runs, so an Engine at another commit crashes it at start-up.
 
-`-DXRSIM_ALLOW_UNPINNED_SUBMODULES=ON` turns the stop into a warning, but then what is built is not the version that the repository says it builds (an Engine that is ahead of the pinned release also needs `nlohmann_json`, which `vcpkg.json` does not list), so use it only to try another version on purpose.
+`-DXRSIM_ALLOW_UNPINNED_SUBMODULES=ON` turns the stop into a warning, but then what is built is not the version that the repository says it builds (another version of the Engine can need other packages than the ones that `vcpkg.json` and the list above give), so use it only to try another version on purpose.
 
 ### `Restored 0 package(s)`: the first configure builds every package
 
@@ -228,18 +228,6 @@ A DLL is not found, usually the runtime of MinGW (`libstdc++-6.dll` and the othe
 
 The tests were not built: the build folder was configured without `-DXRSIM_BUILD_TESTS=ON`. `ctest` returns 0 when it finds no test, so a script goes on; with `--no-tests=error` it fails instead. Configure again with the option, build, and run `ctest` again.
 
-### A smoke test fails with `Unknown key input`
-
-A key (Shift, Alt, Ctrl, or a letter) reached the window of a smoke test while it ran: the pinned Engine (v0.9.0) reports the keys that it does not know as errors (`[ERROR::INPUTMANAGER::key_callback] Unknown key input`), and the smoke tests fail on any `[ERROR` line. Do not type while they run, and run the failed tests again:
-
-```powershell
-ctest --test-dir out/build/ninja-msvc-debug --rerun-failed --output-on-failure
-```
-
-### A Debug build aborts when its window is minimized
-
-The pinned Engine (v0.9.0) builds the projection of its camera from the size of the framebuffer, which is 0 by 0 while the window is minimized; in a Debug build the assertion of `glm::perspective` fails (`abs(aspect - std::numeric_limits<T>::epsilon()) > static_cast<T>(0)`), and the program ends. A Release build goes on. A later version of the Engine skips the frames of a minimized window; until the simulator moves to it, do not minimize a Debug build.
-
 ### vcpkg stops: a download `had an unexpected hash`
 
 The configuration stops while vcpkg builds a package, with `download from ... had an unexpected hash` and the expected and the actual SHA512: the archive that the port downloads changed on its host, so the hash that the port records at the `builtin-baseline` of `vcpkg.json` no longer matches (a warm binary cache hides it until the package is built again). It is fixed in the repository, by moving the baseline to the vcpkg commit that fixes the port; until then, an older build folder or the binary cache still has the package. Your vcpkg clone must contain the baseline that `vcpkg.json` names (`git -C $env:VCPKG_ROOT pull`).
@@ -258,4 +246,4 @@ The summary of the CI, and the debug output of vcpkg (`-DVCPKG_INSTALL_OPTIONS=-
 
 ### The tests open a window of the desktop in WSL
 
-In WSL, WSLg sets `WAYLAND_DISPLAY` and has a Wayland socket in `XDG_RUNTIME_DIR`, so GLFW opens a real window on your desktop instead of using the virtual display of `xvfb-run`, and a key that you press in another window reaches the smoke test (`[ERROR::INPUTMANAGER::key_callback] Unknown key input: S_PRESSED` makes `XRSim_Smoke_Test` fail). Unsetting `WAYLAND_DISPLAY` alone is not enough, because the Wayland library then looks for the socket `wayland-0` in `XDG_RUNTIME_DIR`; unset both for the run: `env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR xvfb-run -a ctest --test-dir out/build/<preset> --output-on-failure`.
+In WSL, WSLg sets `WAYLAND_DISPLAY` and has a Wayland socket in `XDG_RUNTIME_DIR`, so GLFW opens a real window on your desktop instead of using the virtual display of `xvfb-run`, and a key that you press in another window reaches the program under test (Escape closes it, and Delete deletes the selected object), which can make a smoke test fail. Unsetting `WAYLAND_DISPLAY` alone is not enough, because the Wayland library then looks for the socket `wayland-0` in `XDG_RUNTIME_DIR`; unset both for the run: `env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR xvfb-run -a ctest --test-dir out/build/<preset> --output-on-failure`.

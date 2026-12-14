@@ -207,8 +207,8 @@ void Tube_Display::apply_look(bool is_shown, const Tube_Display_Style& style) co
 
 		const bool is_visible = is_shown && get_is_part_shown(style, part);
 		node->set_is_visible(is_visible);
-		const std::array<float, 4> colour = get_part_colour(style, part); // an opacity below 1 makes the Engine draw it transparent
-		node->set_albedo(glm::vec4{ colour[0], colour[1], colour[2], colour[3] });
+		// an opacity below 1 makes the Engine draw it transparent
+		Scene_Builder::set_node_colour(*node, get_part_colour(style, part));
 		if (!is_visible && selection_manager && selection_manager->get_selected_node_id() == node_ids[part])
 			selection_manager->set_selected_node_id(0);
 	}

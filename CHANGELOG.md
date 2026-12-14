@@ -10,6 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `python docs/diagrams/diagrams.py check` also reports a diagram source or image that Git ignores and does not track yet, which `git add -A` would leave out without a message (for example, anything in a folder named `release`, `debug`, `logs`, or `build`, which the `.gitignore` of the repository ignores); without Git, or when Git cannot answer, it warns that it skipped this part. It is the Engine's check, copied.
 
+### Changed
+
+- The Engine is pinned at its release v0.10.0 (it was v0.9.0). It needs `nlohmann-json`, now in `vcpkg.json`, in the packages of the Linux CI, and in the package list of the build instructions. The colour and the opacity of a node are now the two overrides of its material, which the Engine's v0.10.0 asks for (`Scene_Builder::set_node_colour` and `get_node_colour`); the scene looks the same.
+
+### Fixed
+
+- Three known issues of v0.1.0, fixed by the Engine's v0.10.0: Delete and Escape typed into a field no longer delete the selected object or close the program, keys that the Engine does not use no longer print `Unknown key input` errors (which made a smoke test fail when a key reached its window), and a Debug build no longer aborts when its window is minimized. Their entries in the README and in the troubleshooting section of the build instructions are removed.
+
 ## [0.1.0] - 2026-12-03
 
 The first release of the simulator, a prototype: the Engine draws a scene of simple shapes and the X-ray tube, gVirtualXRay computes the X-ray image of the same scene on the Engine's OpenGL context, and windows of the GUI change the objects and the X-ray setup, with the image computed again as the values change. It is built on the Engine v0.9.0 and on gVXR v0.1.0 (a downstream copy of gVirtualXRay 2.1.0), pinned as Git submodules. The beam is monochromatic (one energy, in keV), and the controls are free geometry: their limits only keep the scene valid and carry no clinical meaning. The medical features are not part of this release.

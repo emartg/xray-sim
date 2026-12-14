@@ -75,8 +75,7 @@ void Scene_Sync::update()
 
 		if (object.material_index != state.material_index && object.material_index < materials.size())
 		{
-			const std::array<float, 4>& albedo = materials[object.material_index].albedo;
-			node->set_albedo(glm::vec4{ albedo[0], albedo[1], albedo[2], albedo[3] });
+			Scene_Builder::set_node_colour(*node, materials[object.material_index].albedo);
 			state.material_index = object.material_index;
 		}
 		if (object.position != state.position)
