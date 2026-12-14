@@ -322,7 +322,6 @@ void Simulator_Gui::draw()
 
 		// the tube, the detector, and the edges of the beam follow the setup that the user chooses, before the Engine draws the scene
 		tube_display->update(xray_view->get_setup(), xray_view->get_is_tube_shown(), xray_view->get_tube_style());
-		resolve_pick_through_volume();
 
 		// after the checks of the first image, the changes of the scene are checked once
 		if (is_scene_change_test_requested && xray_view->get_is_check_passed())
@@ -337,6 +336,8 @@ void Simulator_Gui::draw()
 			run_camera_test();
 		if (is_tube_display_test_requested)
 			run_tube_display_test();
+		if (beam_click_test_stage > 0)
+			run_beam_click_test();
 	}
 #endif
 }
@@ -461,13 +462,6 @@ void Simulator_Gui::update_camera()
 	}
 #endif
 
-	// the last left click over the 3D view, which the Engine picks (see resolve_pick_through_volume)
-	if (is_over_view && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-	{
-		last_click     = { io.MousePos.x, io.MousePos.y };
-		has_last_click = true;
-	}
-
 	// a drag starts when its button is pressed over the 3D view, with the pivot of that moment, and goes on while the button is held
 	// (also over a window of the GUI)
 	if (is_over_view && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle)))
@@ -511,32 +505,6 @@ void Simulator_Gui::move_camera(float orbit_x, float orbit_y, float pan_x, float
 	if (wheel != 0.0f)
 		view.dolly(get_camera_pivot(), wheel);
 	set_engine_view(*camera, view);
-}
-
-void Simulator_Gui::resolve_pick_through_volume()
-{
-#ifdef XRSIM_HAS_XRAY
-	Core* engine = Core::get_instance();
-	if (!tube_display || !scene || !scene_sync || !has_last_click || !engine || !engine->get_selection_manager())
-		return;
-	auto&               selection_manager = engine->get_selection_manager();
-	const std::uint32_t volume_id         = tube_display->get_node_ids()[Tube_Display::VOLUME];
-	if (volume_id == 0 || selection_manager->get_selected_node_id() != volume_id)
-		return;
-
-	// the ray of the click, from the camera, through the objects of the scene (in centimetres)
-	const std::shared_ptr<Camera> camera = get_engine_camera();
-	std::optional<std::size_t>    hit;
-	if (camera)
-	{
-		const Orbit_Camera view    = get_engine_view(*camera);
-		const ImVec2       display = ImGui::GetIO().DisplaySize;
-		hit                        = scene->find_object_hit_by_ray(
-			view.position,
-			view.get_ray_direction(last_click[0], last_click[1], display.x, display.y, camera->get_zoom()));
-	}
-	selection_manager->set_selected_node_id(hit ? scene_sync->get_node_id(*hit) : 0);
-#endif
 }
 
 void Simulator_Gui::run_scene_change_test()
@@ -737,8 +705,6 @@ void Simulator_Gui::run_selection_test()
 	if (selection_test_stage == 1)
 	{ // the click: the centre of the window, in screen coordinates, and the size of the framebuffer
 		const ImGuiIO& io = ImGui::GetIO();
-		last_click        = { io.DisplaySize.x / 2.0f, io.DisplaySize.y / 2.0f }; // as a click of the user would record it
-		has_last_click    = true;
 		engine->get_selection_manager()->queue_pick(
 			io.DisplaySize.x / 2.0f,
 			io.DisplaySize.y / 2.0f,
@@ -900,6 +866,15 @@ void Simulator_Gui::run_tube_display_test()
 		fail("The nodes of the tube, of the detector, and of the beam are not where the setup puts them");
 		return;
 	}
+	for (const std::uint32_t id : tube_display->get_node_ids())
+	{
+		const std::shared_ptr<Node> node = node_manager->get_node_by_id(id);
+		if (node->get_is_selectable() || node->get_is_deletable())
+		{
+			fail("A node of the display of the tube can be selected or deleted");
+			return;
+		}
+	}
 	const std::shared_ptr<Node> plate = node_manager->get_node_by_id(tube_display->get_node_ids()[Tube_Display::PLATE]);
 	std::cout << "[INFO::SIMULATOR_GUI::run_tube_display_test] the detector plate is at (" << plate->get_position().x << ", "
 			  << plate->get_position().y << ", " << plate->get_position().z << ") cm" << std::endl;
@@ -922,43 +897,140 @@ void Simulator_Gui::run_tube_display_test()
 		return;
 	}
 
-	// hidden: the nodes are not drawn, and the detector plate, selected before, is no longer selected
-	selection_manager->set_selected_node_id(tube_display->get_node_ids()[Tube_Display::PLATE]);
+	// hidden: the nodes are not drawn
 	tube_display->update(other_setup, false, other_style);
-	if (!check_nodes(other_setup, other_style, false) || selection_manager->get_selected_node_id() != 0)
+	if (!check_nodes(other_setup, other_style, false))
 	{
-		fail("The nodes were not hidden, or the hidden plate stayed selected");
+		fail("The nodes were not hidden");
 		return;
 	}
 
-	// a node deleted in the Engine (as the Delete key does) is created again when the display is shown
-	const std::uint32_t deleted_id = tube_display->get_node_ids()[Tube_Display::FIRST_EDGE];
-	selection_manager->set_selected_node_id(deleted_id);
-	selection_manager->delete_selected(node_manager.get());
+	// shown again with the first setup and style; an edge of the beam that the application selects is kept by a deletion (as the
+	// Delete key asks for it) and stays where the setup puts it
 	tube_display->update(setup, true, style);
-	if (node_manager->get_node_by_id(deleted_id) || tube_display->get_node_ids()[Tube_Display::FIRST_EDGE] == deleted_id ||
+	const std::uint32_t edge_id = tube_display->get_node_ids()[Tube_Display::FIRST_EDGE];
+	selection_manager->set_selected_node_id(edge_id);
+	selection_manager->delete_selected(node_manager.get());
+	selection_manager->set_selected_node_id(0);
+	tube_display->update(setup, true, style);
+	if (!node_manager->get_node_by_id(edge_id) || tube_display->get_node_ids()[Tube_Display::FIRST_EDGE] != edge_id ||
 		!check_nodes(setup, style, true))
 	{
-		fail("The deleted edge of the beam was not created again where the setup puts it");
+		fail("An edge of the beam was deleted, or is not where the setup puts it");
 		return;
 	}
-
-	// a click at the centre of the 3D view picks the volume of the beam, in front of the cube: it is resolved through the objects
-	selection_manager->set_selected_node_id(tube_display->get_node_ids()[Tube_Display::VOLUME]);
-	last_click     = { ImGui::GetIO().DisplaySize.x / 2.0f, ImGui::GetIO().DisplaySize.y / 2.0f };
-	has_last_click = true;
-	resolve_pick_through_volume();
-	const std::optional<std::size_t> selected = scene_sync->get_selected_object();
-	if (!selected || scene->get_objects()[*selected].name != "Aluminium Cube")
-	{
-		fail("A click through the volume of the beam did not select the aluminium cube behind it");
-		return;
-	}
-	selection_manager->set_selected_node_id(0);
 
 	std::cout << "[SUCCESS::SIMULATOR_GUI::run_tube_display_test] The 3D view shows the tube, the detector, the edges, and the volume of "
-				 "the beam where the setup puts them, with the style of the user, hides them on request, and a click through the volume "
-				 "selects the object behind it"
+				 "the beam where the setup puts them, with the style of the user, hides them on request, and keeps them at a deletion"
+			  << std::endl;
+	beam_click_test_stage = 1;
+#endif
+}
+
+void Simulator_Gui::run_beam_click_test()
+{
+#ifdef XRSIM_HAS_XRAY
+	const auto fail = [this](const std::string& reason) {
+		beam_click_test_stage = 0;
+		std::cerr << "[ERROR::SIMULATOR_GUI::run_beam_click_test] " << reason << std::endl;
+	};
+
+	Core*                         engine = Core::get_instance();
+	const std::shared_ptr<Camera> camera = get_engine_camera();
+	if (!engine || !engine->get_node_manager() || !engine->get_selection_manager() || !camera || !tube_display || !scene || !scene_sync)
+	{
+		fail("The Engine, its camera, or the display of the tube are not ready");
+		return;
+	}
+	auto&                       selection_manager = engine->get_selection_manager();
+	const std::shared_ptr<Node> volume = engine->get_node_manager()->get_node_by_id(tube_display->get_node_ids()[Tube_Display::VOLUME]);
+	const ImGuiIO&              io     = ImGui::GetIO();
+	const auto                  click  = [&]() { // at the centre of the window, as the selection test clicks
+		selection_manager->set_selected_node_id(0);
+		selection_manager->queue_pick(
+			io.DisplaySize.x / 2.0f,
+			io.DisplaySize.y / 2.0f,
+			static_cast<GLsizei>(io.DisplaySize.x * io.DisplayFramebufferScale.x),
+			static_cast<GLsizei>(io.DisplaySize.y * io.DisplayFramebufferScale.y));
+		beam_click_test_tries = 0;
+	};
+	if (!volume || !volume->get_is_visible())
+	{
+		fail("The volume of the beam is not shown");
+		return;
+	}
+
+	if (beam_click_test_stage == 1)
+	{
+		// the camera beside and above the beam (outside it: with the default setup the beam is about 41 cm wide and 20 cm high at
+		// z = 20 cm), looking at the centre of the cube, which is then at the centre of the window; the centre of the water sphere (of
+		// 4 cm) is about 6 cm from the line of the click, and nothing else is near it
+		const std::vector<Scene_Object>& objects = scene->get_objects();
+		const auto                       cube =
+			std::find_if(objects.begin(), objects.end(), [](const Scene_Object& object) { return object.name == "Aluminium Cube"; });
+		const std::optional<Orbit_Camera> view =
+			cube != objects.end() ? Orbit_Camera::look_at({ -30.0f, 35.0f, 20.0f }, cube->position) : std::nullopt;
+		if (!view)
+		{
+			fail("The view of the aluminium cube from beside the beam cannot be set");
+			return;
+		}
+		beam_click_test_view = get_engine_view(*camera);
+		set_engine_view(*camera, *view);
+
+		// the first click, with the volume selectable for this check only: it must select the volume, in front of the cube
+		volume->set_is_selectable(true);
+		click();
+		beam_click_test_stage = 2;
+		return;
+	}
+
+	// a click is resolved in the frame after it was queued; it is looked for in two frames
+	const std::uint32_t selected_id = selection_manager->get_selected_node_id();
+	if (selected_id == 0)
+	{
+		if (++beam_click_test_tries >= 2)
+		{
+			volume->set_is_selectable(false);
+			set_engine_view(*camera, beam_click_test_view);
+			fail(
+				beam_click_test_stage == 2 ? "The click from beside the beam selected nothing, not the volume of the beam"
+										   : "The click through the volume of the beam selected nothing, not the aluminium cube");
+		}
+		return;
+	}
+
+	if (beam_click_test_stage == 2)
+	{
+		volume->set_is_selectable(false); // as the display leaves it
+		if (selected_id != volume->get_id())
+		{
+			set_engine_view(*camera, beam_click_test_view);
+			fail("The click from beside the beam did not meet the volume of the beam first, so it cannot show a click through it");
+			return;
+		}
+
+		// the second click, the same, with the volume as the display leaves it: it must go through the volume to the cube
+		click();
+		beam_click_test_stage = 3;
+		return;
+	}
+
+	// the camera and the selection are put back, after the selected object is read
+	const std::optional<std::size_t> selected = scene_sync->get_selected_object();
+	const std::string                name = selected ? "'" + scene->get_objects()[*selected].name + "'" : "a node that is not an object";
+	set_engine_view(*camera, beam_click_test_view);
+	selection_manager->set_selected_node_id(0);
+	std::cout << "[INFO::SIMULATOR_GUI::run_beam_click_test] the click through the volume of the beam selected " << name << std::endl;
+	if (name != "'Aluminium Cube'")
+	{
+		fail("The click through the volume of the beam selected " + name + ", not the aluminium cube");
+		return;
+	}
+
+	beam_click_test_stage = 0;
+	std::cout << "[SUCCESS::SIMULATOR_GUI::run_beam_click_test] A click on an object inside the volume of the beam goes through the "
+				 "volume and selects the object"
 			  << std::endl;
 #endif
 }

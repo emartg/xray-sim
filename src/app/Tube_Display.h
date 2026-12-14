@@ -69,9 +69,9 @@ public:
 	// Public Methods
 	// --------------
 	// Shows the setup in the 3D view with a style, or hides every node. The nodes are created the first time that they are shown (the
-	// Engine has to be initialised, and the context current), and again if one of them was deleted in the Engine; they are moved when
-	// the geometry of the setup or a size of the style changed, and take their colours and visibility when the style changed. A
-	// hidden node cannot be picked, and the selection is cleared if a node that becomes hidden was selected
+	// Engine has to be initialised, and the context current); they are moved when the geometry of the setup or a size of the style
+	// changed, and take their colours and visibility when the style changed. The nodes cannot be selected (a click goes through them
+	// to the objects inside or behind the beam) or deleted
 	void update(const Xray_Setup& setup, bool is_shown, const Tube_Display_Style& style);
 
 	// Returns the id of the Engine's node of each part (HOUSING, PLATE, the four edges from FIRST_EDGE, and VOLUME), or 0 for a node
@@ -103,8 +103,7 @@ private:
 	// Gives the nodes the placement of the parts for a setup and a style
 	void place_nodes(const Xray_Setup& setup, const Tube_Display_Style& style) const;
 
-	// Gives the nodes their visibility (is_shown is the switch of the whole display) and their colours for a style, and clears the
-	// selection if a node that is hidden is selected
+	// Gives the nodes their visibility (is_shown is the switch of the whole display) and their colours for a style
 	void apply_look(bool is_shown, const Tube_Display_Style& style) const;
 
 	// Private Attributes
