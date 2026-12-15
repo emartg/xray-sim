@@ -25,16 +25,16 @@
 
 // Public Static Methods
 // ---------------------
-std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine, const std::optional<Orbit_Camera>& start_view)
+std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine, const std::optional<Camera_Pose>& start_view)
 {
 	auto& node_manager  = engine->get_node_manager();
 	auto& scene_manager = engine->get_scene_manager();
 
 	// the camera: at the start view if there is one, and by default 40 cm in front of the objects, 12 cm above them, looking slightly
 	// down (the default yaw looks along -z)
-	const Orbit_Camera view = start_view.value_or(Orbit_Camera{ { 0.0f, 12.0f, 40.0f }, -90.0f, -15.0f });
-	const glm::vec3    position{ view.position[0], view.position[1], view.position[2] };
-	auto               camera = std::make_shared<Camera>("Camera", position, glm::vec3{ 0.0f, 1.0f, 0.0f }, view.yaw, view.pitch);
+	const Camera_Pose pose = start_view.value_or(Camera_Pose{ { 0.0f, 12.0f, 40.0f }, -90.0f, -15.0f });
+	const glm::vec3   position{ pose.position[0], pose.position[1], pose.position[2] };
+	auto              camera = std::make_shared<Camera>("Camera", position, glm::vec3{ 0.0f, 1.0f, 0.0f }, pose.yaw, pose.pitch);
 	camera->set_name(String_Utils::generate_id_prefixed_name(camera));
 	scene_manager->set_camera(camera);
 

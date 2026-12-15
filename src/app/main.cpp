@@ -27,12 +27,12 @@
 
 #include "Scene_Builder.h"
 #include "Simulator_Gui.h"
-#include "scene/Orbit_Camera.h"
+#include "scene/Camera_Pose.h"
 #include "scene/Scene.h"
 
 // Reads the six values of --view, the position of the camera and the point that it looks at, from the arguments that follow the option.
 // Returns the view, or nothing (after printing the reason) if a value is missing or is not a number, or if the view is not valid
-std::optional<Orbit_Camera> parse_view(int argc, char** argv, int option_index)
+std::optional<Camera_Pose> parse_view(int argc, char** argv, int option_index)
 {
 	std::array<float, 6> values{};
 	if (option_index + static_cast<int>(values.size()) >= argc)
@@ -53,12 +53,12 @@ std::optional<Orbit_Camera> parse_view(int argc, char** argv, int option_index)
 		}
 	}
 
-	std::optional<Orbit_Camera> view = Orbit_Camera::look_at({ values[0], values[1], values[2] }, { values[3], values[4], values[5] });
+	std::optional<Camera_Pose> view = Camera_Pose::look_at({ values[0], values[1], values[2] }, { values[3], values[4], values[5] });
 	if (!view)
 	{ // if the camera cannot take the view, print an error message and return nothing
-		std::cerr << "[ERROR::MAIN::parse_view] Invalid view: each coordinate must be within " << Orbit_Camera::MAX_COORDINATE
-				  << " cm, the position must differ from the target, and the pitch must be between " << Orbit_Camera::MIN_PITCH << " and "
-				  << Orbit_Camera::MAX_PITCH << " degrees" << std::endl;
+		std::cerr << "[ERROR::MAIN::parse_view] Invalid view: each coordinate must be within " << Camera_Pose::MAX_COORDINATE
+				  << " cm, the position must differ from the target, and the pitch must be between " << Camera_Pose::MIN_PITCH << " and "
+				  << Camera_Pose::MAX_PITCH << " degrees" << std::endl;
 	}
 	return view;
 }
@@ -66,12 +66,12 @@ std::optional<Orbit_Camera> parse_view(int argc, char** argv, int option_index)
 // Reads the command line. Returns false (after printing the reason) if an argument is not valid.
 // The number of frames is left at 0 (no limit, the simulator runs until the window is closed) unless --frames is given
 bool parse_command_line(
-	int                          argc,
-	char**                       argv,
-	std::uint64_t&               max_frames,
-	bool&                        xray_self_test,
-	bool&                        xray_view_test,
-	std::optional<Orbit_Camera>& start_view)
+	int                         argc,
+	char**                      argv,
+	std::uint64_t&              max_frames,
+	bool&                       xray_self_test,
+	bool&                       xray_view_test,
+	std::optional<Camera_Pose>& start_view)
 {
 	start_view.reset();
 	max_frames     = 0;
@@ -130,10 +130,10 @@ bool parse_command_line(
 
 int main(int argc, char** argv)
 {
-	std::uint64_t               max_frames{ 0 };
-	bool                        xray_self_test{ false };
-	bool                        xray_view_test{ false };
-	std::optional<Orbit_Camera> start_view;
+	std::uint64_t              max_frames{ 0 };
+	bool                       xray_self_test{ false };
+	bool                       xray_view_test{ false };
+	std::optional<Camera_Pose> start_view;
 	if (!parse_command_line(argc, argv, max_frames, xray_self_test, xray_view_test, start_view))
 	{ // if the command line is not valid, exit with an error code
 		return -1;

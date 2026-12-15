@@ -1,7 +1,7 @@
 /*
- * OrbitCameraTest.cpp
- * This file is the test of the Orbit_Camera struct. It checks the direction of the view (as the Engine's camera computes it from the
- * yaw and the pitch) and the camera that looks from a position at a target (the option --view), with the views that it refuses. It
+ * CameraPoseTest.cpp
+ * This file is the test of the Camera_Pose struct. It checks the direction of the view of a pose (as the Engine's camera computes it from
+ * the yaw and the pitch) and the camera that looks from a position at a target (the option --view), with the views that it refuses. It
  * returns an error code if a check fails.
  */
 
@@ -12,7 +12,7 @@
 #include <optional>
 #include <string>
 
-#include "scene/Orbit_Camera.h"
+#include "scene/Camera_Pose.h"
 
 namespace
 {
@@ -22,7 +22,7 @@ namespace
 	{
 		if (!condition)
 		{
-			std::cerr << "[ERROR::ORBIT_CAMERA_TEST::check] " << description << std::endl;
+			std::cerr << "[ERROR::CAMERA_POSE_TEST::check] " << description << std::endl;
 			++failures;
 		}
 	}
@@ -49,9 +49,9 @@ namespace
 	}
 
 	// A camera 40 cm in front of the origin, looking at it along -z
-	Orbit_Camera make_front_camera()
+	Camera_Pose make_front_pose()
 	{
-		Orbit_Camera camera;
+		Camera_Pose camera;
 		camera.position = { 0.0f, 0.0f, 40.0f };
 		camera.yaw      = -90.0f;
 		camera.pitch    = 0.0f;
@@ -62,17 +62,17 @@ namespace
 	// direction is a unit vector
 	void test_front()
 	{
-		const Orbit_Camera camera = make_front_camera();
+		const Camera_Pose camera = make_front_pose();
 		check(is_near(camera.get_front(), { 0.0f, 0.0f, -1.0f }), "a yaw of -90 degrees looks along -z");
 
-		Orbit_Camera turned;
+		Camera_Pose turned;
 		turned.yaw   = 0.0f;
 		turned.pitch = 0.0f;
 		check(is_near(turned.get_front(), { 1.0f, 0.0f, 0.0f }), "a yaw of 0 degrees looks along +x");
 		turned.pitch = 30.0f;
 		check(is_near(turned.get_front(), { static_cast<float>(std::sqrt(3.0) / 2.0), 0.5f, 0.0f }), "a pitch of 30 degrees looks up");
 
-		Orbit_Camera tilted;
+		Camera_Pose tilted;
 		tilted.yaw                       = 30.0f;
 		tilted.pitch                     = -40.0f;
 		const std::array<float, 3> front = tilted.get_front();
@@ -83,15 +83,15 @@ namespace
 	// Checks look_at: the angles of a view from a position at a target, and the views that the camera cannot take
 	void test_look_at()
 	{
-		const std::optional<Orbit_Camera> front = Orbit_Camera::look_at({ 0.0f, 0.0f, 40.0f }, { 0.0f, 0.0f, 0.0f });
+		const std::optional<Camera_Pose> front = Camera_Pose::look_at({ 0.0f, 0.0f, 40.0f }, { 0.0f, 0.0f, 0.0f });
 		check(front && is_near(front->yaw, -90.0, 1e-3) && is_near(front->pitch, 0.0, 1e-3), "a view along -z has a yaw of -90 degrees");
 		check(front && is_near(front->position, { 0.0f, 0.0f, 40.0f }), "the camera is at the position");
 
 		// an oblique view: the direction of the camera is the one from the position to the target
-		const std::array<float, 3>        position{ -120.0f, 60.0f, 95.0f };
-		const std::array<float, 3>        target{ 25.0f, 5.0f, -20.0f };
-		const std::optional<Orbit_Camera> oblique = Orbit_Camera::look_at(position, target);
-		const double                      length  = distance(position, target);
+		const std::array<float, 3>       position{ -120.0f, 60.0f, 95.0f };
+		const std::array<float, 3>       target{ 25.0f, 5.0f, -20.0f };
+		const std::optional<Camera_Pose> oblique = Camera_Pose::look_at(position, target);
+		const double                     length  = distance(position, target);
 		check(
 			oblique &&
 				is_near(
@@ -105,13 +105,13 @@ namespace
 
 		const float not_a_number = std::numeric_limits<float>::quiet_NaN();
 		const float infinity     = std::numeric_limits<float>::infinity();
-		check(!Orbit_Camera::look_at({ 1.0f, 2.0f, 3.0f }, { 1.0f, 2.0f, 3.0f }), "a position at the target is refused");
-		check(!Orbit_Camera::look_at({ 0.0f, 40.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }), "a view straight down is refused");
-		check(!Orbit_Camera::look_at({ 0.0f, -40.0f, 0.1f }, { 0.0f, 0.0f, 0.0f }), "a view too close to straight up is refused");
-		check(!Orbit_Camera::look_at({ not_a_number, 0.0f, 40.0f }, { 0.0f, 0.0f, 0.0f }), "a position that is not a number is refused");
-		check(!Orbit_Camera::look_at({ 0.0f, 0.0f, 40.0f }, { 0.0f, infinity, 0.0f }), "an infinite target is refused");
-		check(!Orbit_Camera::look_at({ 0.0f, 0.0f, 1000.5f }, { 0.0f, 0.0f, 0.0f }), "a coordinate beyond the limit is refused");
-		check(Orbit_Camera::look_at({ 0.0f, 0.0f, 1000.0f }, { 0.0f, 0.0f, 0.0f }).has_value(), "a coordinate at the limit is accepted");
+		check(!Camera_Pose::look_at({ 1.0f, 2.0f, 3.0f }, { 1.0f, 2.0f, 3.0f }), "a position at the target is refused");
+		check(!Camera_Pose::look_at({ 0.0f, 40.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }), "a view straight down is refused");
+		check(!Camera_Pose::look_at({ 0.0f, -40.0f, 0.1f }, { 0.0f, 0.0f, 0.0f }), "a view too close to straight up is refused");
+		check(!Camera_Pose::look_at({ not_a_number, 0.0f, 40.0f }, { 0.0f, 0.0f, 0.0f }), "a position that is not a number is refused");
+		check(!Camera_Pose::look_at({ 0.0f, 0.0f, 40.0f }, { 0.0f, infinity, 0.0f }), "an infinite target is refused");
+		check(!Camera_Pose::look_at({ 0.0f, 0.0f, 1000.5f }, { 0.0f, 0.0f, 0.0f }), "a coordinate beyond the limit is refused");
+		check(Camera_Pose::look_at({ 0.0f, 0.0f, 1000.0f }, { 0.0f, 0.0f, 0.0f }).has_value(), "a coordinate at the limit is accepted");
 	}
 } // namespace
 
@@ -122,10 +122,10 @@ int main()
 
 	if (failures > 0)
 	{
-		std::cerr << "[ERROR::ORBIT_CAMERA_TEST::main] " << failures << " check(s) failed" << std::endl;
+		std::cerr << "[ERROR::CAMERA_POSE_TEST::main] " << failures << " check(s) failed" << std::endl;
 		return 1;
 	}
 
-	std::cout << "[SUCCESS::ORBIT_CAMERA_TEST::main] All the checks of the camera view passed" << std::endl;
+	std::cout << "[SUCCESS::CAMERA_POSE_TEST::main] All the checks of the camera pose passed" << std::endl;
 	return 0;
 }
