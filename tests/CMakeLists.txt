@@ -66,14 +66,13 @@ if(XRSIM_BUILD_XRAY)
 	# Copy the runtime dependencies (DLLs) beside the executable (MinGW only, see the function of the Engine)
 	engine_stage_runtime_dependencies(Gvxr_Adapter_Test)
 
-	# The executables of the simulator and of its tests are in the same folder and copy the same DLLs beside themselves. The
-	# DLL of xraylib is copied once, by a target (see src/CMakeLists.txt), and the test is built after the application, so that
-	# the copies of the DLLs of vcpkg do not run at the same time either: a copy that finds the file open by another one fails
-	# with "permission denied"
+	# The executables of the simulator and of its tests are in the same folder. The DLL of xraylib is copied there once, by a
+	# target that the application and this test both depend on (see src/CMakeLists.txt), so that two copies of the file never
+	# run at the same time: a copy that finds the file open by another one fails with "permission denied". The function of the
+	# Engine above does the same for the DLLs of vcpkg (one copy target per output folder)
 	if(TARGET XRSim_Xraylib_Dll)
 		add_dependencies(Gvxr_Adapter_Test XRSim_Xraylib_Dll)
 	endif()
-	add_dependencies(Gvxr_Adapter_Test XRSim)
 
 	add_test(NAME Gvxr_Adapter_Test COMMAND Gvxr_Adapter_Test)
 	set_tests_properties(Gvxr_Adapter_Test PROPERTIES

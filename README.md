@@ -62,4 +62,4 @@ gVXR's own known issues ([docs/limitations.md of its v0.1.0](https://github.com/
 
 ## Assets and Credits
 
-The third-party libraries and resources of the simulator are credited, with their authors, sources, and licenses, in [docs/sources.md](docs/sources.md). The engine and gVXR have their own files: [engine/docs/sources.md](https://github.com/emartg/opengl-graphics-engine/blob/main/docs/sources.md) and [gvirtual-xray/docs/sources.md](gvirtual-xray/docs/sources.md).
+The third-party libraries and resources of the simulator are credited, with their authors, sources, and licenses, in [docs/sources.md](docs/sources.md). The engine and gVXR have their own files: [engine/docs/sources.md](https://github.com/emartg/opengl-graphics-engine/blob/v0.10.0/docs/sources.md) and [gvirtual-xray/docs/sources.md](https://github.com/emartg/gvirtual-xray/blob/v0.1.0/docs/sources.md), as they are at the pinned releases.

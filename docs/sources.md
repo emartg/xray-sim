@@ -3,14 +3,14 @@
 This file credits the third-party libraries and resources that are part of the simulator itself and are
 meant to stay in it: who made each one, where it comes from, and under which license. The engine has the
 same kind of file (`docs/sources.md`), and gVXR has the same file (`docs/sources.md`) in its own `docs/`
-folder.
+folder. The links below open both files as they are at the releases that this repository pins.
 
 ## What Is Credited Where
 
 | Repository | File | What it credits |
 |---|---|---|
-| The engine (`engine/`) | [engine/docs/sources.md](https://github.com/emartg/opengl-graphics-engine/blob/main/docs/sources.md) | GLFW, GLM, Assimp, nlohmann/json, GoogleTest, Dear ImGui, ImGuiFileDialog, stb_image, glad, the Roboto Mono fonts, and the engine's placeholder assets |
-| gVXR (`gvirtual-xray/`) | [gvirtual-xray/docs/sources.md](../gvirtual-xray/docs/sources.md) | The gVirtualXRay project and its developers, xraylib, XrayPhysics, glad, GLEW, Assimp, zlib, and the other libraries of its build, the Welsh dragon mesh, and its other resources |
+| The engine (`engine/`) | [engine/docs/sources.md](https://github.com/emartg/opengl-graphics-engine/blob/v0.10.0/docs/sources.md) | GLFW, GLM, Assimp, nlohmann/json, GoogleTest, Dear ImGui, ImGuiFileDialog, stb_image, glad, the Roboto Mono fonts, and the engine's placeholder assets |
+| gVXR (`gvirtual-xray/`) | [gvirtual-xray/docs/sources.md](https://github.com/emartg/gvirtual-xray/blob/v0.1.0/docs/sources.md) | The gVirtualXRay project and its developers, xraylib, XrayPhysics, glad, GLEW, Assimp, zlib, and the other libraries of its build, the Welsh dragon mesh, and its other resources |
 | The simulator (this repository) | This file | Whatever the simulator adds itself (below) |
 
 The simulator is built on those two projects, which are credited in full in their own files: the engine
