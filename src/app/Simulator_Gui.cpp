@@ -19,6 +19,7 @@
 #include "core/Core.h"
 #include "core/Node.h"
 #include "core/camera/Camera.h"
+#include "core/managers/Input_Manager.h"
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
 #include "core/managers/Selection_Manager.h"
@@ -302,9 +303,6 @@ void Simulator_Gui::draw()
 	}
 #endif
 
-	// the mouse over the 3D view moves its camera, before the Engine draws the scene of this frame
-	update_camera();
-
 	// set the position and size explicitly, so that the window is visible from the first frame
 	ImGui::SetNextWindowPos(ImVec2{ 20.0f, 20.0f });
 	ImGui::SetNextWindowSize(ImVec2{ 360.0f, 80.0f });
@@ -317,9 +315,16 @@ void Simulator_Gui::draw()
 #ifdef XRSIM_HAS_XRAY
 	// the X-ray image of the scene: a window next to the 3D view, or the background of the whole window
 	if (xray_view)
-	{
 		xray_view->draw();
+#endif
 
+	// the Engine's mouse camera works only where the 3D view is seen: after the X-ray window, whose checkbox can hide the 3D view in
+	// this frame, so that no event of the next frame moves a hidden camera
+	update_camera();
+
+#ifdef XRSIM_HAS_XRAY
+	if (xray_view)
+	{
 		// the tube, the detector, and the edges of the beam follow the setup that the user chooses, before the Engine draws the scene
 		tube_display->update(xray_view->get_setup(), xray_view->get_is_tube_shown(), xray_view->get_tube_style());
 
@@ -449,62 +454,26 @@ void Simulator_Gui::draw_scene_window()
 
 void Simulator_Gui::update_camera()
 {
-	const ImGuiIO& io = ImGui::GetIO();
+	Core* engine = Core::get_instance();
+	if (!engine || !engine->get_input_manager())
+		return;
 
-	// the mouse moves the 3D view only where the 3D view is seen: not over a window of the GUI, and not in the single X-ray view
-	bool is_over_view = !io.WantCaptureMouse;
+	// the mouse moves the 3D view only where the 3D view is seen: not over a window of the GUI, and not in the single X-ray view, where
+	// a drag that is going on also ends (the Engine ends a drag at the release of its button, and a release of a button that has no
+	// drag does nothing), so the hidden camera does not move and a drag starts again only at a new press over the 3D view
+	bool is_over_view = !ImGui::GetIO().WantCaptureMouse;
 #ifdef XRSIM_HAS_XRAY
 	if (xray_view && xray_view->get_is_single_view())
 	{
 		is_over_view = false;
-		is_orbiting  = false;
-		is_panning   = false;
+		engine->get_input_manager()->mouse_button_callback("RMB_RELEASED");
+		engine->get_input_manager()->mouse_button_callback("MIDDLE_RELEASED");
 	}
 #endif
 
-	// a drag starts when its button is pressed over the 3D view, with the pivot of that moment, and goes on while the button is held
-	// (also over a window of the GUI)
-	if (is_over_view && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle)))
-		camera_pivot = get_camera_pivot();
-	if (is_over_view && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
-		is_orbiting = true;
-	if (is_over_view && ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
-		is_panning = true;
-	if (!ImGui::IsMouseDown(ImGuiMouseButton_Right))
-		is_orbiting = false;
-	if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle))
-		is_panning = false;
-
-	const ImVec2 delta = io.MouseDelta; // zero when the position of the mouse is not known
-	const ImVec2 orbit = is_orbiting ? delta : ImVec2{ 0.0f, 0.0f };
-	const ImVec2 pan   = is_panning ? delta : ImVec2{ 0.0f, 0.0f };
-	const float  wheel = is_over_view ? io.MouseWheel : 0.0f;
-	if (orbit.x != 0.0f || orbit.y != 0.0f || pan.x != 0.0f || pan.y != 0.0f || wheel != 0.0f)
-		move_camera(orbit.x, orbit.y, pan.x, pan.y, wheel);
-}
-
-std::array<float, 3> Simulator_Gui::get_camera_pivot() const
-{
-	const std::optional<std::size_t> selected = scene_sync ? scene_sync->get_selected_object() : std::nullopt;
-	if (scene && selected && *selected < scene->get_objects().size())
-		return scene->get_objects()[*selected].position;
-	return { 0.0f, 0.0f, 0.0f };
-}
-
-void Simulator_Gui::move_camera(float orbit_x, float orbit_y, float pan_x, float pan_y, float wheel)
-{
-	const std::shared_ptr<Camera> camera = get_engine_camera();
-	if (!camera)
-		return;
-
-	Orbit_Camera view = get_engine_view(*camera);
-	if (orbit_x != 0.0f || orbit_y != 0.0f)
-		view.orbit(camera_pivot, orbit_x, orbit_y);
-	if (pan_x != 0.0f || pan_y != 0.0f) // the field of view of the Engine's camera is its zoom, in degrees
-		view.pan(camera_pivot, pan_x, pan_y, camera->get_zoom(), ImGui::GetIO().DisplaySize.y);
-	if (wheel != 0.0f)
-		view.dolly(get_camera_pivot(), wheel);
-	set_engine_view(*camera, view);
+	// the Engine starts a drag or dollies only while its control is enabled; the events of this frame were handled before the GUI is
+	// drawn, so the setting applies to the events of the next frame, as in the Engine's own application
+	engine->get_input_manager()->set_camera_control_enabled(is_over_view);
 }
 
 void Simulator_Gui::run_scene_change_test()
@@ -745,75 +714,161 @@ void Simulator_Gui::run_camera_test()
 		std::cerr << "[ERROR::SIMULATOR_GUI::run_camera_test] " << reason << std::endl;
 	};
 
+	Core*                            engine   = Core::get_instance();
 	const std::shared_ptr<Camera>    camera   = get_engine_camera();
 	const std::optional<std::size_t> selected = scene_sync ? scene_sync->get_selected_object() : std::nullopt;
-	if (!camera || !scene || !selected)
+	if (!engine || !engine->get_input_manager() || !camera || !scene || !selected || !xray_view)
 	{
-		fail("The camera or the selected object are not ready");
+		fail("The camera, the input of the Engine, or the selected object are not ready");
+		return;
+	}
+	Input_Manager& input = *engine->get_input_manager();
+
+	// update_camera has set the control of this frame: enabled only where the 3D view is seen
+	const bool is_view_seen = !ImGui::GetIO().WantCaptureMouse && !xray_view->get_is_single_view();
+	if (static_cast<bool>(input.get_camera_control_enabled()) != is_view_seen)
+	{
+		fail("The Engine's mouse camera is not enabled over the 3D view only");
 		return;
 	}
 
-	// the pivot is the selected object
-	camera_pivot = get_camera_pivot();
-	if (camera_pivot != scene->get_objects()[*selected].position)
+	const Scene_Viewport viewport = engine->get_scene_viewport();
+	if (viewport.width == 0 || viewport.height == 0)
 	{
-		fail("The pivot of the camera is not the position of the selected object");
+		fail("The 3D view has no size");
 		return;
 	}
 
-	// the positions are compared in centimetres, the unit of the scene and of the Engine's camera
-	const auto is_near = [](const glm::vec3& a, const std::array<float, 3>& b) {
-		return glm::length(a - glm::vec3{ b[0], b[1], b[2] }) < 1e-3f;
+	// the camera and the setting are put back at the end, also after a failed check
+	const Orbit_Camera start       = get_engine_view(*camera);
+	const GLboolean    was_enabled = input.get_camera_control_enabled();
+	const auto         put_back    = [&]() {
+		set_engine_view(*camera, start);
+		input.set_camera_control_enabled(was_enabled);
 	};
-	const auto camera_position = [&camera]() {
-		return camera->get_position();
-	};
-	const auto distance_to_pivot = [this](const glm::vec3& position) {
-		return glm::length(position - glm::vec3{ camera_pivot[0], camera_pivot[1], camera_pivot[2] });
-	};
-	const Orbit_Camera start          = get_engine_view(*camera);
-	const float        start_distance = distance_to_pivot(camera_position());
 
-	// the orbit: 360 pixels to the right and 40 down turn the camera 90 degrees about the cube and 10 degrees down, at the same distance
-	Orbit_Camera expected = start;
-	expected.orbit(camera_pivot, 360.0f, 40.0f);
-	move_camera(360.0f, 40.0f, 0.0f, 0.0f, 0.0f);
-	if (!is_near(camera_position(), expected.position) || !is_near(camera->get_front(), expected.get_front()))
-	{
-		fail("The orbit did not put the Engine's camera where the orbit camera puts it");
-		return;
-	}
-	if (std::abs(distance_to_pivot(camera_position()) - start_distance) > 1e-3f ||
+	// the selected object, in centimetres, the unit of the scene and of the Engine's camera; where it is on the screen, in pixels from
+	// the top-left corner of the 3D view, with the Engine's matrices; and its depth along the view
+	const std::array<float, 3>& position = scene->get_objects()[*selected].position;
+	const glm::vec3             pivot{ position[0], position[1], position[2] };
+	const auto                  on_screen = [&]() {
+		const glm::vec4 clip =
+			camera->get_projection_matrix(viewport.width, viewport.height) * camera->get_view_matrix() * glm::vec4{ pivot, 1.0f };
+		return glm::vec2{ (clip.x / clip.w + 1.0f) * 0.5f * static_cast<float>(viewport.width),
+						  (1.0f - clip.y / clip.w) * 0.5f * static_cast<float>(viewport.height) };
+	};
+	const auto depth = [&]() {
+		return glm::dot(pivot - camera->get_position(), camera->get_front());
+	};
+
+	// a drag with a button, as the Engine's window gives it: the mouse is at a place, the button is pressed, the mouse moves by dx and
+	// dy pixels, and the button is released (the first position only sets where the mouse is: no drag is active yet)
+	const auto drag = [&input](const std::string& button, float dx, float dy) {
+		input.cursor_pos_callback(100.0, 100.0);
+		input.mouse_button_callback(button + "_PRESSED");
+		input.cursor_pos_callback(100.0 + dx, 100.0 + dy);
+		input.mouse_button_callback(button + "_RELEASED");
+	};
+	input.set_camera_control_enabled(true);
+
+	// the orbit: 360 pixels to the right and 40 down turn the camera 90 degrees about the object and 10 degrees down, at the same
+	// distance, and the object stays where it is on the screen
+	const glm::vec2 screen_before   = on_screen();
+	const float     distance_before = glm::length(pivot - camera->get_position());
+	drag("RMB", 360.0f, 40.0f);
+	if (std::abs(std::remainder(camera->get_yaw() - start.yaw - 90.0f, 360.0f)) > 1e-3f ||
 		std::abs(camera->get_pitch() - (start.pitch - 10.0f)) > 1e-3f)
 	{
-		fail("The orbit changed the distance to the cube, or did not turn the camera 10 degrees down");
+		fail("The orbit did not turn the camera 90 degrees to the right and 10 degrees down");
+		put_back();
+		return;
+	}
+	if (std::abs(glm::length(pivot - camera->get_position()) - distance_before) > 1e-3f || glm::length(on_screen() - screen_before) > 0.05f)
+	{
+		fail("The orbit changed the distance to the selected object, or moved it on the screen");
+		put_back();
 		return;
 	}
 
-	// the pan and the dolly: the direction of the view does not change, and a notch of the wheel takes 15 percent of the depth
-	expected.pan(camera_pivot, 50.0f, -30.0f, camera->get_zoom(), ImGui::GetIO().DisplaySize.y);
-	move_camera(0.0f, 0.0f, 50.0f, -30.0f, 0.0f);
-	const float depth = expected.get_depth_of(camera_pivot);
-	expected.dolly(camera_pivot, 1.0f);
-	move_camera(0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
-	if (!is_near(camera_position(), expected.position) || !is_near(camera->get_front(), expected.get_front()) ||
-		std::abs(get_engine_view(*camera).get_depth_of(camera_pivot) - 0.85f * depth) > 1e-3f)
+	// the pan: the object follows the mouse, at the same depth, and the direction of the view does not change
+	const glm::vec2 screen_before_pan = on_screen();
+	const glm::vec3 front_before_pan  = camera->get_front();
+	const float     depth_before_pan  = depth();
+	drag("MIDDLE", 50.0f, -30.0f);
+	if (glm::length(on_screen() - (screen_before_pan + glm::vec2{ 50.0f, -30.0f })) > 0.05f ||
+		std::abs(depth() - depth_before_pan) > 1e-3f || glm::length(camera->get_front() - front_before_pan) > 1e-5f)
 	{
-		fail("The pan or the dolly did not put the Engine's camera where the orbit camera puts it");
+		fail("The pan did not move the selected object with the mouse, or changed its depth or the direction of the view");
+		put_back();
+		return;
+	}
+
+	// the dolly: a notch of the wheel forward takes 15 percent of the depth, and the limits are 5 times the near plane and half the
+	// far plane (5 cm and 50 m)
+	const float depth_before_dolly = depth();
+	input.scroll_callback(0.0, 1.0);
+	const float depth_after_notch = depth();
+	input.scroll_callback(0.0, 100.0);
+	const float closest = depth();
+	input.scroll_callback(0.0, -100.0);
+	const float farthest = depth();
+	if (std::abs(depth_after_notch - 0.85f * depth_before_dolly) > 1e-3f || std::abs(closest - 5.0f * Scene_Builder::NEAR_PLANE) > 1e-3f ||
+		std::abs(farthest - 0.5f * Scene_Builder::FAR_PLANE) > 1e-4f * Scene_Builder::FAR_PLANE ||
+		glm::length(camera->get_front() - front_before_pan) > 1e-5f)
+	{
+		fail("The dolly did not take 15 percent of the depth for a notch, or did not stop at 5 cm and 50 m from the selected object");
+		put_back();
 		return;
 	}
 	std::cout << "[INFO::SIMULATOR_GUI::run_camera_test] the camera orbited about '" << scene->get_objects()[*selected].name
-			  << "', panned, and moved to " << depth * 0.85f << " cm from it" << std::endl;
+			  << "', panned, and moved from " << depth_before_dolly << " cm to " << depth_after_notch << " cm from it, between " << closest
+			  << " cm and " << farthest << " cm" << std::endl;
 
-	// the camera goes back to where it was
+	// with the control disabled (the mouse over a window of the GUI), a press and a turn of the wheel do not move the camera
+	const auto is_at_start = [&]() {
+		const Orbit_Camera view = get_engine_view(*camera);
+		return view.position == start.position && view.yaw == start.yaw && view.pitch == start.pitch;
+	};
 	set_engine_view(*camera, start);
-	if (!is_near(camera_position(), start.position) || !is_near(camera->get_front(), start.get_front()))
+	input.set_camera_control_enabled(false);
+	drag("RMB", 360.0f, 40.0f);
+	drag("MIDDLE", 50.0f, -30.0f);
+	input.scroll_callback(0.0, 1.0);
+	if (!is_at_start())
 	{
-		fail("The Engine's camera did not go back to where it was");
+		fail("The Engine's mouse camera moved the camera while it was disabled");
+		put_back();
 		return;
 	}
 
-	std::cout << "[SUCCESS::SIMULATOR_GUI::run_camera_test] The camera of the 3D view orbits about the selected object, pans, and dollies"
+	// the single X-ray view hides the 3D view: a drag that is going on when it is turned on ends, so the mouse that goes on with its
+	// button held, the wheel, and a press do not move the hidden camera, and the drag does not come back when the 3D view does
+	for (const std::string button : { "RMB", "MIDDLE" })
+	{
+		input.set_camera_control_enabled(true);
+		input.cursor_pos_callback(100.0, 100.0);
+		input.mouse_button_callback(button + "_PRESSED");
+		xray_view->set_is_single_view(true);
+		update_camera();
+		input.cursor_pos_callback(460.0, 140.0);
+		input.scroll_callback(0.0, 1.0);
+		input.mouse_button_callback(button + "_PRESSED");
+		input.cursor_pos_callback(100.0, 100.0);
+		xray_view->set_is_single_view(false);
+		update_camera();
+		input.cursor_pos_callback(460.0, 140.0);
+		input.mouse_button_callback(button + "_RELEASED");
+		if (!is_at_start())
+		{
+			fail("The Engine's mouse camera moved the camera of the hidden 3D view in the single X-ray view");
+			put_back();
+			return;
+		}
+	}
+
+	put_back();
+	std::cout << "[SUCCESS::SIMULATOR_GUI::run_camera_test] The Engine's mouse camera orbits the 3D view about the selected object, "
+				 "pans, and dollies, only over the 3D view and never in the single X-ray view"
 			  << std::endl;
 	is_tube_display_test_requested = true;
 #endif

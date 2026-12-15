@@ -5,14 +5,13 @@
  * and calls this class to draw the windows every frame.
  * For now it draws a placeholder window, the list of the objects of the scene with the panel of the selected object (its data, and the
  * combo of its material), and the X-ray view of the scene (see Xray_View) with the tube and the detector in the 3D view (see
- * Tube_Display), it moves the camera of the 3D view with the mouse (see update_camera), and
+ * Tube_Display), it lets the Engine's mouse camera move the 3D view only over the 3D view (see update_camera), and
  * it can run the self-test of the X-ray library inside the first frame (see run_xray_self_test), until the panels of the
  * simulator are written.
  */
 
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -64,18 +63,13 @@ private:
 	// Draws the table of the objects and the panel of the selected object, with the combo of its material
 	void draw_scene_window();
 
-	// Moves the camera of the 3D view with the mouse, over the 3D view (not over a window of the GUI, and not in the single X-ray view):
-	// a drag with the right button orbits about the pivot (see get_camera_pivot), a drag with the middle button pans, and the wheel
-	// dollies towards the pivot (see Orbit_Camera). The pivot of a drag is the one of the moment its button was pressed
+	// Enables the Engine's mouse camera (its Input_Manager) while the mouse is over the 3D view, and disables it over a window of the
+	// GUI and in the single X-ray view, where the 3D view is not seen and a drag that is going on ends. The Engine moves the camera: a drag
+	// with the right button orbits about the selected object (the centre of its bounding box) or the origin, a drag with the middle button
+	// pans, and the wheel dollies towards that point, between 5 times the near plane and half the far plane (5 cm and 50 m). A drag that
+	// started over the 3D view goes on over a window until its button is released. Called every frame after the X-ray window (its checkbox
+	// hides the 3D view); the setting applies to the events of the next frame
 	void update_camera();
-
-	// Returns the point that the camera orbits about: the position of the selected object, or the centre of the scene (the origin) if
-	// no object is selected
-	std::array<float, 3> get_camera_pivot() const;
-
-	// Moves the Engine's camera: it orbits about camera_pivot by orbit_x and orbit_y and pans across the view by pan_x and pan_y (the
-	// movements of the mouse, in pixels), and dollies towards the pivot of the moment by the turns of the wheel, in notches
-	void move_camera(float orbit_x, float orbit_y, float pan_x, float pan_y, float wheel);
 
 	// Changes the material of an object and deletes the node of another one, as the user does, and checks that the colour of the node,
 	// the scene, and the X-ray image follow. Runs once, after the checks of the first X-ray image (--xray-view-test). It prints the
@@ -87,9 +81,13 @@ private:
 	// after it). Runs after run_scene_change_test (--xray-view-test). It prints the result with the format of the Engine
 	void run_selection_test();
 
-	// Checks that the camera of the 3D view orbits about the selected object, pans, and dollies, as the mouse moves it: it changes the
-	// Engine's camera through the same steps as update_camera, checks its position and its angles, and puts it back. Runs after
-	// run_selection_test, with the aluminium cube selected (--xray-view-test). It prints the result with the format of the Engine
+	// Checks the camera of the 3D view through the Engine's mouse camera: update_camera enables it as the mouse and the view ask, and
+	// the events of the mouse given to the Engine's Input_Manager orbit the camera about the selected object (which stays where it is
+	// on the screen), pan it (the object follows the mouse), and dolly it (a notch takes 15 percent of the depth, and the limits are 5
+	// cm and 50 m), while the same events with the control disabled, or in the single X-ray view (also a drag that started before it),
+	// leave the camera where it is. It puts the camera and the setting
+	// back. Runs after run_selection_test, with the aluminium cube selected (--xray-view-test). It prints the result with the format
+	// of the Engine
 	void run_camera_test();
 
 	// Checks the display of the tube in the 3D view: its seven nodes exist, can be neither selected nor deleted, and are where the setup
@@ -118,9 +116,6 @@ private:
 	int                         beam_click_test_stage{ 0 }; // 0: not requested or done, 1: the first click, 2: the second, 3: the end
 	int                         beam_click_test_tries{ 0 };
 	Orbit_Camera                beam_click_test_view; // the view of the 3D view before the check, put back after it
-	bool                        is_orbiting{ false }; // a drag with the right button started over the 3D view, and goes on
-	bool                        is_panning{ false };  // a drag with the middle button started over the 3D view, and goes on
-	std::array<float, 3>        camera_pivot{};       // the pivot of the drag, in centimetres
 #ifdef XRSIM_HAS_XRAY
 	std::unique_ptr<Xray_View>    xray_view;    // the X-ray image of the scene (only with the X-ray part)
 	std::unique_ptr<Tube_Display> tube_display; // the tube, the detector, and the edges of the beam in the 3D view

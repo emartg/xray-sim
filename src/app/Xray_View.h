@@ -89,6 +89,11 @@ public:
 	// object), or an empty string. The last image stays on the screen while there is a reason
 	const std::string& get_geometry_problem() const { return geometry_problem; }
 
+	// Setters
+	// Shows the image as the background of the whole window, in place of the 3D view, or not, as the checkbox of the X-ray window does
+	// (the view test uses it)
+	void set_is_single_view(bool is_single) { is_single_view = is_single; }
+
 private:
 	// Private Methods
 	// ---------------

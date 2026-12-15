@@ -1,11 +1,10 @@
 /*
  * Orbit_Camera.h
- * This file defines the Orbit_Camera struct, which moves the camera of the 3D view with the mouse: it orbits about a point (the pivot,
- * the selected object or the centre of the scene), pans across the view, and dollies towards the pivot. The camera is described as
- * the Engine describes it: a position, and a yaw and a pitch in degrees that give the direction of the view (a yaw of -90 degrees
- * and a pitch of 0 look along -z), with the axis y of the scene as the up of the world.
- * The orbit turns the camera rigidly about the pivot: its position and its direction turn together, so the pivot stays where it was
- * in the view (the view does not jump to the pivot when a drag starts) and only the scene turns about it.
+ * This file defines the Orbit_Camera struct, which is a view of the camera of the 3D view: its position, and a yaw and a pitch in
+ * degrees that give the direction of the view, as the Engine describes its camera (a yaw of -90 degrees and a pitch of 0 look along
+ * -z), with the axis y of the scene as the up of the world. The simulator places the Engine's camera with it at the start (the
+ * option --view and the default view) and keeps a view to put back after a check; the Engine's own mouse camera moves it (see
+ * Simulator_Gui::update_camera).
  * The lengths are in centimetres, like the rest of the scene, and the angles in degrees. The camera is independent of the X-ray tube.
  * It has no dependency on OpenGL, on the Engine, or on the X-ray library.
  */
@@ -19,14 +18,9 @@ struct Orbit_Camera
 {
 	// Public Constants
 	// ----------------
-	// How far the mouse turns, pans, and dollies the camera, and its limits: a pitch that stops short of the vertical (as the Engine's
-	// camera does, where the yaw would lose its meaning), and a distance to the pivot, along the view, that the wheel keeps between a
-	// close look and a view of the whole X-ray setup (a tube within 3 m of the centre of the scene)
-	static constexpr float ORBIT_DEGREES_PER_PIXEL{ 0.25f };
-	static constexpr float DOLLY_FACTOR_PER_NOTCH{ 0.85f }; // the distance to the pivot is multiplied by it for each notch of the wheel
-	static constexpr float MIN_PITCH{ -89.0f }, MAX_PITCH{ 89.0f };      // in degrees
-	static constexpr float MIN_DISTANCE{ 2.0f }, MAX_DISTANCE{ 600.0f }; // from the camera to the pivot along the view, in centimetres
-	// the limit of each coordinate of the two points of look_at, in centimetres, and the least distance between them
+	// The limits of a view: a pitch that stops short of the vertical (as the Engine's camera does, where the yaw would lose its
+	// meaning), the limit of each coordinate of the two points of look_at, in centimetres, and the least distance between them
+	static constexpr float MIN_PITCH{ -89.0f }, MAX_PITCH{ 89.0f }; // in degrees
 	static constexpr float MAX_COORDINATE{ 1000.0f }, MIN_LOOK_DISTANCE{ 0.001f };
 
 	// Public Static Methods
@@ -41,32 +35,6 @@ struct Orbit_Camera
 	// Returns the direction of the view, a unit vector: (cos(yaw) cos(pitch), sin(pitch), sin(yaw) cos(pitch)), as the Engine's camera
 	// computes it
 	std::array<float, 3> get_front() const;
-
-	// Returns the right of the view, a unit vector: the direction of the view times the up of the world (y), normalized
-	std::array<float, 3> get_right() const;
-
-	// Returns the up of the view, a unit vector perpendicular to the direction and to the right
-	std::array<float, 3> get_up() const;
-
-	// Returns the distance from the camera to a point along the direction of the view (negative if the point is behind the camera)
-	float get_depth_of(const std::array<float, 3>& point) const;
-
-	// Turns the camera about the pivot by the movement of the mouse, in pixels (x to the right, y down, as the mouse reports them).
-	// The scene follows the mouse: a movement to the right turns the scene to the right (the yaw grows), and a movement down turns the
-	// top of the scene towards the camera (the pitch falls), at ORBIT_DEGREES_PER_PIXEL. The pitch stays within its limits, and the
-	// distance to the pivot does not change
-	void orbit(const std::array<float, 3>& pivot, float delta_x, float delta_y);
-
-	// Moves the camera across the view by the movement of the mouse, in pixels, so that a point at the depth of the pivot follows the
-	// mouse. The field of view is the vertical angle of the view in degrees, and the view height is the height of the view in pixels.
-	// The direction of the view does not change
-	void pan(const std::array<float, 3>& pivot, float delta_x, float delta_y, float field_of_view, float view_height);
-
-	// Moves the camera along the direction of the view by the turns of the wheel, in notches (positive forward): the distance to the
-	// pivot along the view is multiplied by DOLLY_FACTOR_PER_NOTCH for each notch forward and divided by it for each notch back. The
-	// camera stops at MIN_DISTANCE in front of the pivot and at MAX_DISTANCE from it, and does not move forward when the pivot is not
-	// farther than MIN_DISTANCE in front of it
-	void dolly(const std::array<float, 3>& pivot, float notches);
 
 	// Public Attributes
 	// -----------------
