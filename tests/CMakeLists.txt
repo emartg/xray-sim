@@ -36,13 +36,13 @@ set_tests_properties(Xray_Setup_Test PROPERTIES
 	TIMEOUT 60
 )
 
-# Test of the view of the camera of the 3D view (its direction, and the view from a position at a target of --view): it needs no
+# Test of the pose of the camera of the 3D view (its direction, and the pose from a position at a target of --view): it needs no
 # OpenGL context either
-add_executable(Orbit_Camera_Test scene/OrbitCameraTest.cpp)
-target_link_libraries(Orbit_Camera_Test PRIVATE XRSim::Scene)
+add_executable(Camera_Pose_Test scene/CameraPoseTest.cpp)
+target_link_libraries(Camera_Pose_Test PRIVATE XRSim::Scene)
 
-add_test(NAME Orbit_Camera_Test COMMAND Orbit_Camera_Test)
-set_tests_properties(Orbit_Camera_Test PROPERTIES
+add_test(NAME Camera_Pose_Test COMMAND Camera_Pose_Test)
+set_tests_properties(Camera_Pose_Test PROPERTIES
 	LABELS unit
 	FAIL_REGULAR_EXPRESSION "[[]ERROR"
 	TIMEOUT 60

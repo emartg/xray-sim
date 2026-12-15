@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "platform/gui/Gui_Layer.h"
-#include "scene/Orbit_Camera.h"
+#include "scene/Camera_Pose.h"
 #include "scene/Scene.h"
 
 class Scene_Sync;
@@ -115,7 +115,7 @@ private:
 	bool                        is_tube_display_test_requested{ false };
 	int                         beam_click_test_stage{ 0 }; // 0: not requested or done, 1: the first click, 2: the second, 3: the end
 	int                         beam_click_test_tries{ 0 };
-	Orbit_Camera                beam_click_test_view; // the view of the 3D view before the check, put back after it
+	Camera_Pose                 beam_click_test_pose; // the pose of the camera of the 3D view before the check, put back after it
 #ifdef XRSIM_HAS_XRAY
 	std::unique_ptr<Xray_View>    xray_view;    // the X-ray image of the scene (only with the X-ray part)
 	std::unique_ptr<Tube_Display> tube_display; // the tube, the detector, and the edges of the beam in the 3D view

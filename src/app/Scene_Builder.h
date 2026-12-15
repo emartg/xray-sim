@@ -13,7 +13,7 @@
 #include <optional>
 #include <vector>
 
-#include "scene/Orbit_Camera.h"
+#include "scene/Camera_Pose.h"
 #include "scene/Scene.h"
 
 class Core;
@@ -41,5 +41,5 @@ public:
 	// Creates the camera (at the start view, or else looking at the objects from the front and above), a directional light, and a node
 	// for each object of the scene, and adds them to the Engine. The Engine has to be initialised. Returns the id of the node of each
 	// object, in the order of the objects of the scene (the camera and the light have ids too, and are not in the list)
-	static std::vector<std::uint32_t> build(const Scene& scene, Core* engine, const std::optional<Orbit_Camera>& start_view = std::nullopt);
+	static std::vector<std::uint32_t> build(const Scene& scene, Core* engine, const std::optional<Camera_Pose>& start_view = std::nullopt);
 };

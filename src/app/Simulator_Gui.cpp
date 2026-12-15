@@ -23,7 +23,7 @@
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
 #include "core/managers/Selection_Manager.h"
-#include "scene/Orbit_Camera.h"
+#include "scene/Camera_Pose.h"
 #include "scene/Scene_Material_Table.h"
 
 namespace
@@ -35,23 +35,23 @@ namespace
 		return engine && engine->get_scene_manager() ? engine->get_scene_manager()->get_camera() : nullptr;
 	}
 
-	// Returns the position (in centimetres) and the angles of the Engine's camera
-	Orbit_Camera get_engine_view(const Camera& camera)
+	// Returns the pose of the Engine's camera: its position (in centimetres) and its angles
+	Camera_Pose get_engine_pose(const Camera& camera)
 	{
-		Orbit_Camera    view;
+		Camera_Pose     pose;
 		const glm::vec3 position = camera.get_position();
-		view.position            = { position.x, position.y, position.z };
-		view.yaw                 = camera.get_yaw();
-		view.pitch               = camera.get_pitch();
-		return view;
+		pose.position            = { position.x, position.y, position.z };
+		pose.yaw                 = camera.get_yaw();
+		pose.pitch               = camera.get_pitch();
+		return pose;
 	}
 
-	// Gives the Engine's camera a position (in centimetres) and angles
-	void set_engine_view(Camera& camera, const Orbit_Camera& view)
+	// Gives the Engine's camera a pose: a position (in centimetres) and angles
+	void set_engine_pose(Camera& camera, const Camera_Pose& pose)
 	{
-		camera.set_yaw(view.yaw);
-		camera.set_pitch(view.pitch);
-		camera.set_position(glm::vec3{ view.position[0], view.position[1], view.position[2] });
+		camera.set_yaw(pose.yaw);
+		camera.set_pitch(pose.pitch);
+		camera.set_position(glm::vec3{ pose.position[0], pose.position[1], pose.position[2] });
 	}
 } // namespace
 
@@ -740,10 +740,10 @@ void Simulator_Gui::run_camera_test()
 	}
 
 	// the camera and the setting are put back at the end, also after a failed check
-	const Orbit_Camera start       = get_engine_view(*camera);
-	const GLboolean    was_enabled = input.get_camera_control_enabled();
-	const auto         put_back    = [&]() {
-		set_engine_view(*camera, start);
+	const Camera_Pose start       = get_engine_pose(*camera);
+	const GLboolean   was_enabled = input.get_camera_control_enabled();
+	const auto        put_back    = [&]() {
+		set_engine_pose(*camera, start);
 		input.set_camera_control_enabled(was_enabled);
 	};
 
@@ -826,10 +826,10 @@ void Simulator_Gui::run_camera_test()
 
 	// with the control disabled (the mouse over a window of the GUI), a press and a turn of the wheel do not move the camera
 	const auto is_at_start = [&]() {
-		const Orbit_Camera view = get_engine_view(*camera);
-		return view.position == start.position && view.yaw == start.yaw && view.pitch == start.pitch;
+		const Camera_Pose pose = get_engine_pose(*camera);
+		return pose.position == start.position && pose.yaw == start.yaw && pose.pitch == start.pitch;
 	};
-	set_engine_view(*camera, start);
+	set_engine_pose(*camera, start);
 	input.set_camera_control_enabled(false);
 	drag("RMB", 360.0f, 40.0f);
 	drag("MIDDLE", 50.0f, -30.0f);
@@ -1023,15 +1023,15 @@ void Simulator_Gui::run_beam_click_test()
 		const std::vector<Scene_Object>& objects = scene->get_objects();
 		const auto                       cube =
 			std::find_if(objects.begin(), objects.end(), [](const Scene_Object& object) { return object.name == "Aluminium Cube"; });
-		const std::optional<Orbit_Camera> view =
-			cube != objects.end() ? Orbit_Camera::look_at({ -30.0f, 35.0f, 20.0f }, cube->position) : std::nullopt;
-		if (!view)
+		const std::optional<Camera_Pose> pose =
+			cube != objects.end() ? Camera_Pose::look_at({ -30.0f, 35.0f, 20.0f }, cube->position) : std::nullopt;
+		if (!pose)
 		{
 			fail("The view of the aluminium cube from beside the beam cannot be set");
 			return;
 		}
-		beam_click_test_view = get_engine_view(*camera);
-		set_engine_view(*camera, *view);
+		beam_click_test_pose = get_engine_pose(*camera);
+		set_engine_pose(*camera, *pose);
 
 		// the first click, with the volume selectable for this check only: it must select the volume, in front of the cube
 		volume->set_is_selectable(true);
@@ -1047,7 +1047,7 @@ void Simulator_Gui::run_beam_click_test()
 		if (++beam_click_test_tries >= 2)
 		{
 			volume->set_is_selectable(false);
-			set_engine_view(*camera, beam_click_test_view);
+			set_engine_pose(*camera, beam_click_test_pose);
 			fail(
 				beam_click_test_stage == 2 ? "The click from beside the beam selected nothing, not the volume of the beam"
 										   : "The click through the volume of the beam selected nothing, not the aluminium cube");
@@ -1060,7 +1060,7 @@ void Simulator_Gui::run_beam_click_test()
 		volume->set_is_selectable(false); // as the display leaves it
 		if (selected_id != volume->get_id())
 		{
-			set_engine_view(*camera, beam_click_test_view);
+			set_engine_pose(*camera, beam_click_test_pose);
 			fail("The click from beside the beam did not meet the volume of the beam first, so it cannot show a click through it");
 			return;
 		}
@@ -1074,7 +1074,7 @@ void Simulator_Gui::run_beam_click_test()
 	// the camera and the selection are put back, after the selected object is read
 	const std::optional<std::size_t> selected = scene_sync->get_selected_object();
 	const std::string                name = selected ? "'" + scene->get_objects()[*selected].name + "'" : "a node that is not an object";
-	set_engine_view(*camera, beam_click_test_view);
+	set_engine_pose(*camera, beam_click_test_pose);
 	selection_manager->set_selected_node_id(0);
 	std::cout << "[INFO::SIMULATOR_GUI::run_beam_click_test] the click through the volume of the beam selected " << name << std::endl;
 	if (name != "'Aluminium Cube'")
