@@ -36,7 +36,8 @@ set_tests_properties(Xray_Setup_Test PROPERTIES
 	TIMEOUT 60
 )
 
-# Test of the orbit camera of the 3D view (the orbit, the pan, the dolly, and their limits): it needs no OpenGL context either
+# Test of the view of the camera of the 3D view (its direction, and the view from a position at a target of --view): it needs no
+# OpenGL context either
 add_executable(Orbit_Camera_Test scene/OrbitCameraTest.cpp)
 target_link_libraries(Orbit_Camera_Test PRIVATE XRSim::Scene)
 
