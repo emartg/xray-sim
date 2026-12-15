@@ -2,7 +2,7 @@
 
 This document explains how to build and run the simulator (`XRSim`). The simulator builds the engine as a
 subdirectory, so the details of the prerequisites, the dependencies of the engine, and the troubleshooting of
-the platforms are in the [engine's build instructions](../engine/docs/build_instructions.md); this document
+the platforms are in the [engine's build instructions](https://github.com/emartg/opengl-graphics-engine/blob/v0.10.0/docs/build_instructions.md); this document
 only covers what is specific to this repository. The simulator also builds the core library of the
 gVXR submodule, the copy of gVirtualXRay (the X-ray part, option `XRSIM_BUILD_XRAY`, on by default with every compiler: GCC, Clang, MinGW, and MSVC). On
 Linux its dependencies are the system packages, and on Windows they are built by vcpkg, like the engine's.
