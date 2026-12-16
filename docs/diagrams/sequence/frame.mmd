@@ -8,9 +8,10 @@ config:
   sequence:
     mirrorActors: false
 ---
-%% One frame of the Engine's main loop (Core::run at the pinned v0.9.0) and where the simulator acts in it: the GUI is built first
-%% (Simulator_Gui::draw, which moves the camera, keeps the Engine's nodes in step with the scene, computes the X-ray image when something
-%% changed, and places the tube display), then the Engine processes the pick of a click, draws the scene and the GUI, and swaps the buffers.
+%% One frame of the Engine's main loop (Core::run at the pinned v0.10.0) and where the simulator acts in it: the Engine polls the events
+%% (its mouse camera moves the view while the simulator enables it), the GUI is built (Simulator_Gui::draw, which keeps the Engine's nodes
+%% in step with the scene, computes the X-ray image when something changed, enables the mouse camera only over the 3D view, and places the
+%% tube display), then the Engine processes the pick of a click, draws the scene and the GUI, and swaps the buffers.
 sequenceDiagram
     participant Core as Engine<br/>Core
     participant Renderer as Engine<br/>GLFW_Renderer
@@ -22,9 +23,8 @@ sequenceDiagram
 
     loop each frame
         Core->>Renderer: frame_start_config()
-        Renderer->>Renderer: poll_io_events()<br/>a click queues a pick
+        Renderer->>Renderer: poll_io_events()<br/>a click queues a pick, a drag or<br/>the wheel moves the camera if enabled
         Renderer->>Gui: build_gui(): draw()
-        Gui->>Gui: update_camera()<br/>orbit, pan, dolly
         Gui->>Gui: draw_scene_window()<br/>nodes follow the scene
         Gui->>View: draw()
         View->>View: update_scene()<br/>material, transform
@@ -37,9 +37,9 @@ sequenceDiagram
             Adapter-->>View: Xray_Image
             View->>View: mirror, convert_to_grey()<br/>upload the texture
         end
-        View->>View: draw_window()<br/>the X-ray window
+        View->>View: draw_window()<br/>the X-ray window, and in the<br/>single view draw_background()
+        Gui->>Gui: update_camera()<br/>the mouse camera enabled<br/>only over the 3D view
         Gui->>Tube: update(setup, is_shown, style)
-        Gui->>Gui: resolve_pick_through_volume()
         Renderer->>Renderer: process_pending_pick()<br/>selects the clicked node
         Core->>Renderer: render_scene(): the nodes
         Core->>Renderer: render_gui(): ImGui, X-ray texture
