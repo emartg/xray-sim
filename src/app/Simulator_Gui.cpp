@@ -64,6 +64,7 @@ namespace
 	#include <vector>
 
 	#include <glad/glad.h>
+	#include <imgui_internal.h>
 
 	#include "Tube_Display.h"
 	#include "Xray_View.h"
@@ -343,6 +344,8 @@ void Simulator_Gui::draw()
 			run_tube_display_test();
 		if (beam_click_test_stage > 0)
 			run_beam_click_test();
+		if (single_view_test_stage > 0)
+			run_single_view_test();
 	}
 #endif
 }
@@ -1086,6 +1089,75 @@ void Simulator_Gui::run_beam_click_test()
 	beam_click_test_stage = 0;
 	std::cout << "[SUCCESS::SIMULATOR_GUI::run_beam_click_test] A click on an object inside the volume of the beam goes through the "
 				 "volume and selects the object"
+			  << std::endl;
+	single_view_test_stage = 1;
+#endif
+}
+
+void Simulator_Gui::run_single_view_test()
+{
+#ifdef XRSIM_HAS_XRAY
+	const auto fail = [this](const std::string& reason) {
+		std::cerr << "[ERROR::SIMULATOR_GUI::run_single_view_test] " << reason << std::endl;
+		single_view_test_stage = 0;
+		if (xray_view)
+			xray_view->set_is_single_view(false);
+	};
+
+	Core* engine = Core::get_instance();
+	if (!engine || !engine->get_input_manager() || !xray_view)
+	{
+		fail("The Engine or the X-ray view are not ready");
+		return;
+	}
+
+	if (single_view_test_stage == 1)
+	{ // the X-ray view draws the single view from the next frame, as after a click on its checkbox
+		xray_view->set_is_single_view(true);
+		single_view_test_stage = 2;
+		return;
+	}
+
+	// the window of the single view: drawn in this frame, over the whole display, taking the mouse, and behind the other windows
+	const ImGuiContext& context = *ImGui::GetCurrentContext();
+	const ImGuiWindow*  window  = ImGui::FindWindowByName(Xray_View::SINGLE_VIEW_WINDOW_NAME);
+	const ImVec2        display = ImGui::GetIO().DisplaySize;
+	if (!window || !window->Active || window->Pos.x != 0.0f || window->Pos.y != 0.0f || window->Size.x != display.x ||
+		window->Size.y != display.y || (window->Flags & ImGuiWindowFlags_NoMouseInputs) != 0)
+	{
+		fail("The single X-ray view has no window over the whole display that takes the mouse");
+		return;
+	}
+	const auto display_index = [&context](const ImGuiWindow* other) {
+		for (int i = 0; i < context.Windows.Size; ++i)
+		{
+			if (context.Windows[i] == other)
+				return i;
+		}
+		return -1;
+	};
+	const int window_index = display_index(window);
+	for (const char* name : { "XRSim", "Scene", "X-ray", "X-ray setup" })
+	{
+		const ImGuiWindow* other = ImGui::FindWindowByName(name);
+		if (!other || display_index(other) < window_index)
+		{
+			fail(std::string{ "The window of the single X-ray view is not behind the window '" } + name + "'");
+			return;
+		}
+	}
+
+	// update_camera has turned the Engine's mouse camera off for the hidden 3D view in this frame
+	if (engine->get_input_manager()->get_camera_control_enabled())
+	{
+		fail("The Engine's mouse camera is on in the single X-ray view");
+		return;
+	}
+
+	xray_view->set_is_single_view(false);
+	single_view_test_stage = 0;
+	std::cout << "[SUCCESS::SIMULATOR_GUI::run_single_view_test] The single X-ray view covers the 3D view for the mouse, behind the "
+				 "other windows"
 			  << std::endl;
 #endif
 }

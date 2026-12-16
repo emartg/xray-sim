@@ -103,6 +103,12 @@ private:
 	// run_tube_display_test (--xray-view-test), and puts the camera back. It prints the result with the format of the Engine
 	void run_beam_click_test();
 
+	// Checks that the single X-ray view covers the 3D view for the mouse: the first call turns the single view on, as its checkbox does,
+	// and the next frame checks that the X-ray view drew its window over the whole display (Xray_View::SINGLE_VIEW_WINDOW_NAME), which
+	// takes the mouse and is behind the other windows, and that the Engine's mouse camera is off; then it turns the single view off.
+	// Runs after run_beam_click_test (--xray-view-test). It prints the result with the format of the Engine
+	void run_single_view_test();
+
 	// Private Attributes
 	// ------------------
 	std::shared_ptr<Scene>      scene;
@@ -115,7 +121,8 @@ private:
 	bool                        is_tube_display_test_requested{ false };
 	int                         beam_click_test_stage{ 0 }; // 0: not requested or done, 1: the first click, 2: the second, 3: the end
 	int                         beam_click_test_tries{ 0 };
-	Camera_Pose                 beam_click_test_pose; // the pose of the camera of the 3D view before the check, put back after it
+	int                         single_view_test_stage{ 0 }; // 0: not requested or done, 1: turn the single view on, 2: check it
+	Camera_Pose                 beam_click_test_pose;        // the pose of the camera of the 3D view before the check, put back after it
 #ifdef XRSIM_HAS_XRAY
 	std::unique_ptr<Xray_View>    xray_view;    // the X-ray image of the scene (only with the X-ray part)
 	std::unique_ptr<Tube_Display> tube_display; // the tube, the detector, and the edges of the beam in the 3D view

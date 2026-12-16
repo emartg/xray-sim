@@ -30,6 +30,13 @@ class Gvxr_Adapter;
 class Xray_View
 {
 public:
+	// Public Constants
+	// ----------------
+	// The name of the window that covers the whole display in the single X-ray view: it draws nothing, sits behind the other windows,
+	// and takes the mouse, so that ImGui reports the mouse as over the GUI there and the Engine neither picks a node of the hidden 3D
+	// view nor moves its camera (see draw_background)
+	static constexpr const char* SINGLE_VIEW_WINDOW_NAME{ "##single_xray_view" };
+
 	// Constructors
 	// ------------
 	// The scene is the one that the image shows. If should_check is true, the first image is checked, and then the setup is changed
@@ -124,7 +131,8 @@ private:
 	// Draws the controls of the display, the status, and the image (if it is not the single view) in the "X-ray" window
 	void draw_window();
 
-	// Draws the image as the background of the whole window, with its aspect ratio, on a black background
+	// Draws the image as the background of the whole window, with its aspect ratio, on a black background (black only, before the
+	// first image), and the window SINGLE_VIEW_WINDOW_NAME over the whole window, behind the other windows, which takes the mouse
 	void draw_background() const;
 
 	// Returns an empty string if the current image is valid and physically plausible, or the reason it is not: the corners (no

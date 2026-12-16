@@ -96,7 +96,7 @@ void Xray_View::draw()
 	// the setup is drawn first, so that the image that it changes is the one that the X-ray window shows in the same frame
 	draw_setup_window();
 	draw_window();
-	if (is_single_view && texture != 0)
+	if (is_single_view)
 		draw_background();
 }
 
@@ -750,20 +750,35 @@ void Xray_View::draw_window()
 
 void Xray_View::draw_background() const
 {
-	const ImVec2 display = ImGui::GetIO().DisplaySize;
-	ImVec2       offset;
-	ImVec2       size;
-	fit_in_area(display, static_cast<float>(image.width) / static_cast<float>(image.height), offset, size);
-
-	const std::array<float, 4> corners   = Xray_Display::get_texture_corners(display_settings);
-	ImDrawList*                draw_list = ImGui::GetBackgroundDrawList();
+	const ImVec2 display   = ImGui::GetIO().DisplaySize;
+	ImDrawList*  draw_list = ImGui::GetBackgroundDrawList();
 	draw_list->AddRectFilled(ImVec2{ 0.0f, 0.0f }, display, IM_COL32(0, 0, 0, 255));
-	draw_list->AddImage(
-		get_texture_id(texture),
-		offset,
-		ImVec2{ offset.x + size.x, offset.y + size.y },
-		ImVec2{ corners[0], corners[1] },
-		ImVec2{ corners[2], corners[3] });
+	if (texture != 0)
+	{
+		ImVec2 offset;
+		ImVec2 size;
+		fit_in_area(display, static_cast<float>(image.width) / static_cast<float>(image.height), offset, size);
+
+		const std::array<float, 4> corners = Xray_Display::get_texture_corners(display_settings);
+		draw_list->AddImage(
+			get_texture_id(texture),
+			offset,
+			ImVec2{ offset.x + size.x, offset.y + size.y },
+			ImVec2{ corners[0], corners[1] },
+			ImVec2{ corners[2], corners[3] });
+	}
+
+	// the image is drawn behind every window, where ImGui does not see the mouse: without a window there, the Engine would take a click
+	// on the image for a click in the hidden 3D view and select the node behind it. This window covers the whole display, draws
+	// nothing, and takes no focus; with NoBringToFrontOnFocus, ImGui puts it behind the other windows when it is created and never
+	// brings it to the front, so the other windows stay usable over it
+	ImGui::SetNextWindowPos(ImVec2{ 0.0f, 0.0f });
+	ImGui::SetNextWindowSize(display);
+	const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing |
+		ImGuiWindowFlags_NoNav;
+	ImGui::Begin(SINGLE_VIEW_WINDOW_NAME, nullptr, flags);
+	ImGui::End();
 }
 
 double Xray_View::get_transmission_at(float x, float y) const
