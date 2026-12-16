@@ -11,16 +11,17 @@ config:
     useMaxWidth: false
 ---
 %% Module: app (src/app). Details the block "Scene views" of architecture_overview and of app_module: the classes that keep the Engine's
-%% nodes in step with the scene (in decimetres: one unit of the Engine is 10 cm) and draw the tube, the detector, and the beam in the 3D view.
+%% nodes in step with the scene (in centimetres, the unit that Scene_Builder gives the Engine) and draw the tube, the detector, and the beam in the 3D view.
 %% The Engine's classes and those of the other modules are reference blocks with only the members that these classes use.
 classDiagram
     direction LR
     class Scene_Builder {
         <<app>>
-        +VIEW_UNITS_PER_CENTIMETRE : float = 0.1$
+        +NEAR_PLANE : float = 1$
+        +FAR_PLANE : float = 10000$
         +build(scene, engine, start_view)$ vector~uint32_t~
-        +to_view(values)$ vec3
-        +from_view(position)$ array~float, 3~
+        +set_node_colour(node, colour)$
+        +get_node_colour(engine, node)$ array~float, 4~
     }
     class Scene_Sync {
         <<app>>
@@ -34,9 +35,11 @@ classDiagram
     class Tube_Display {
         <<app>>
         +HOUSING, PLATE, FIRST_EDGE, VOLUME$
+        +NODE_COUNT : size_t = 7$
         -node_ids : array~uint32_t, 7~
         -applied_style : Tube_Display_Style
         +update(setup, is_shown, style)
+        +get_node_ids()
         +get_placement(setup, style, part)$ Part_Placement
         +get_is_part_shown(style, part)$ bool
         +get_part_colour(style, part)$ array~float, 4~
@@ -74,27 +77,33 @@ classDiagram
         +make_cylinder(radius, height, slices)$ Shape_Data
         +make_pyramid()$ Shape_Data
     }
-    class Orbit_Camera {
+    class Camera_Pose {
         <<scene>>
         +position : array~float, 3~
         +yaw, pitch : float
     }
     class Engine {
         <<Engine>>
+        Scene_Manager: set_camera(), set_units_per_metre()
+        Camera: set_clip_planes()
         Node_Manager: add_node(), get_node_by_id()
-        Selection_Manager: get/set_selected_node_id()
-        Shape_Model: set_position(), set_rotation()
-        Shape_Model: set_scale(), set_albedo(), set_is_visible()
+        Selection_Manager: get_selected_node_id()
+        Node: set_position(), set_scale()
+        Node: set_rotation(), set_rotation_in_euler_angles()
+        Node: set_material_override(), set_is_visible()
+        Node: set_is_selectable(), set_is_deletable()
+        Material: get_color(), get_opacity()
     }
 
     Scene_Builder ..> Scene : reads
-    Scene_Builder ..> Orbit_Camera : start view
+    Scene_Builder ..> Camera_Pose : start view
     Scene_Builder ..> Engine : creates the nodes
     Scene_Sync o-- Scene : follows, removes
     Scene_Sync ..> Engine : updates the nodes
+    Scene_Sync ..> Scene_Builder : set_node_colour
     Tube_Display ..> Xray_Setup : places from
     Tube_Display ..> Tube_Display_Style : applies
     Tube_Display ..> Shape_Factory : shapes
     Tube_Display ..> Engine : creates, places nodes
-    Tube_Display ..> Scene_Builder : to_view
+    Tube_Display ..> Scene_Builder : set_node_colour
     Xray_View *-- Tube_Display_Style : owns

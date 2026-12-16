@@ -12,30 +12,28 @@ config:
 ---
 %% Module: app (src/app, the executable XRSim). Details the blocks main, Simulator_Gui, and Xray_View of architecture_overview; its block
 %% "Scene views" is detailed by scene_views. The classes of the Engine and of the other modules are reference blocks with only the members
-%% that this module uses. The six test runners of Simulator_Gui are one line, and so are the timers of Xray_View.
+%% that this module uses. The seven test runners of Simulator_Gui are one line, and so are the timers of Xray_View.
 classDiagram
     direction TB
     class main {
         <<app functions>>
         +main(argc, argv) int
         +parse_command_line(...) bool
-        +parse_view(...) optional~Orbit_Camera~
+        +parse_view(...) optional~Camera_Pose~
     }
     class Simulator_Gui {
         <<app>>
         -scene : shared_ptr~Scene~
-        -camera_pivot, is_orbiting, is_panning
-        -last_click : array~float, 2~
+        -beam_click_test_pose : Camera_Pose
         +draw()
         +set_node_ids(node_ids)
-        -update_camera()
-        -move_camera(orbit_x, orbit_y, pan_x, pan_y, wheel)
         -draw_scene_window()
-        -resolve_pick_through_volume()
+        -update_camera()
         -run_*_test()
     }
     class Xray_View {
         <<app>>
+        +SINGLE_VIEW_WINDOW_NAME$
         -setup, image_setup : Xray_Setup
         -tube_style : Tube_Display_Style
         -image : Xray_Image
@@ -46,9 +44,11 @@ classDiagram
         +update_scene()
         +get_setup() Xray_Setup
         +get_tube_style() Tube_Display_Style
+        +get_is_single_view(), set_is_single_view(...)
         -apply_setup(should_recreate)
         -compute()
         -find_geometry_problem(setup) string
+        -draw_background()
     }
     class Scene_Views["Scene views"] {
         <<app>>
@@ -63,25 +63,25 @@ classDiagram
     class Engine {
         <<Engine>>
         Core: get_selection_manager()
-        Camera: get_front(), get_zoom()
+        Input_Manager: set_camera_control_enabled()
+        Input_Manager: mouse_button_callback()
+        Camera: set_position(), set_yaw(), set_pitch()
     }
     class Scene {
         <<scene>>
         +get_objects()
         +set_object_position(...)
         +set_object_material(...)
-        +find_object_hit_by_ray(...)
     }
     class Xray_Setup {
         <<scene>>
         +make_beam(), make_detector()
         +get_detector_corners()
     }
-    class Orbit_Camera {
+    class Camera_Pose {
         <<scene>>
         +look_at(position, target)$
-        +orbit(...), pan(...), dolly(...)
-        +get_ray_direction(...)
+        +position, yaw, pitch
     }
     class Xray_Display {
         <<display functions>>
@@ -99,13 +99,13 @@ classDiagram
 
     main ..> Scene_Views : builds the nodes
     main ..> Simulator_Gui : creates
-    main ..> Orbit_Camera : start view
+    main ..> Camera_Pose : start view
     Simulator_Gui ..|> Gui_Layer : realizes
     Simulator_Gui o-- Scene : shares
     Simulator_Gui *-- Scene_Views : owns Scene_Sync, Tube_Display
     Simulator_Gui *-- Xray_View : owns
-    Simulator_Gui ..> Orbit_Camera : moves the view
-    Simulator_Gui ..> Engine : camera, selection
+    Simulator_Gui ..> Camera_Pose : poses of the checks
+    Simulator_Gui ..> Engine : mouse camera, selection
     Xray_View *-- Xray_Setup : owns
     Xray_View o-- Scene : reads
     Xray_View ..> Xray_Display : grey image

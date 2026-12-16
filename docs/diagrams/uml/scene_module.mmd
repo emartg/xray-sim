@@ -11,7 +11,7 @@ config:
     useMaxWidth: false
 ---
 %% Module: scene (src/scene, the library XRSim_Scene, no OpenGL). Details the block XRSim_Scene of architecture_overview: the scene and its
-%% objects in centimetres, their shapes and materials, the X-ray setup, and the camera of the 3D view. The types of the X-ray library's
+%% objects in centimetres, their shapes and materials, the X-ray setup, and the pose of the camera of the 3D view. The types of the X-ray library's
 %% interface (src/xray/Xray_Types.h) are reference blocks; the limits of each value are one line (MIN_ and MAX_ pairs).
 classDiagram
     direction LR
@@ -31,7 +31,6 @@ classDiagram
         +make_xray_local_meshes() vector~Xray_Mesh~
         +get_xray_transform(index) array~float, 16~
         +find_object_around_point(point) pointer to Scene_Object
-        +find_object_hit_by_ray(...) optional~size_t~
         +find_object_touching_rectangle(...) pointer to Scene_Object
         +get_revision() uint64_t
     }
@@ -95,21 +94,14 @@ classDiagram
         +make_beam() Xray_Beam
         +make_detector() Xray_Detector
     }
-    class Orbit_Camera {
+    class Camera_Pose {
         <<scene>>
-        +ORBIT_DEGREES_PER_PIXEL$
-        +DOLLY_FACTOR_PER_NOTCH$
-        +MIN_/MAX_PITCH, DISTANCE$
+        +MIN_/MAX_PITCH$
         +MAX_COORDINATE, MIN_LOOK_DISTANCE$
-        +look_at(position, target)$ optional~Orbit_Camera~
+        +look_at(position, target)$ optional~Camera_Pose~
         +position : array~float, 3~
         +yaw, pitch : float
-        +get_front(), get_right(), get_up()
-        +get_ray_direction(...)
-        +get_depth_of(point) float
-        +orbit(pivot, delta_x, delta_y)
-        +pan(pivot, ...)
-        +dolly(pivot, notches)
+        +get_front() array~float, 3~
     }
     class Xray_Mesh {
         <<xray type>>
