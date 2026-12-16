@@ -19,7 +19,7 @@ classDiagram
         <<app functions>>
         +main(argc, argv) int
         +parse_command_line(...) bool
-        +parse_view(...) optional~Orbit_Camera~
+        +parse_view(...) optional~Camera_Pose~
     }
     class Simulator_Gui {
         <<app>>
@@ -45,7 +45,7 @@ classDiagram
         Scene_Material_Table
         Shape_Factory, Shape_Data
         Xray_Setup
-        Orbit_Camera
+        Camera_Pose
     }
     class XRSim_Display {
         <<display library>>
@@ -76,7 +76,8 @@ classDiagram
         <<Engine>>
         Core, GLFW_Renderer
         Node_Manager, Selection_Manager
-        Camera, Shape_Model
+        Scene_Manager, Input_Manager
+        Camera, Shape_Model, Material
     }
     class gVirtualXRay {
         <<gVXR>>
@@ -92,7 +93,7 @@ classDiagram
     Simulator_Gui *-- Scene_Views : owns Scene_Sync, Tube_Display
     Simulator_Gui *-- Xray_View : owns
     Simulator_Gui o-- XRSim_Scene : shares the Scene
-    Simulator_Gui ..> Engine : camera, selection
+    Simulator_Gui ..> Engine : mouse camera, selection
     Scene_Views ..> Engine : nodes
     Scene_Views ..> XRSim_Scene : reads
     Xray_View ..> XRSim_Scene : setup, meshes
