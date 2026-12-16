@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- In the single X-ray view, a click on the image no longer selects the object of the hidden 3D view behind it. The image is drawn behind the windows of the GUI, where the Engine took a click for a click in the 3D view; a window of the GUI (`Xray_View::SINGLE_VIEW_WINDOW_NAME`) now covers the whole display in that view, behind the other windows, so the mouse is over the GUI there. The view test checks it and runs eight frames.
 - Three known issues of v0.1.0, fixed by the Engine's v0.10.0: Delete and Escape typed into a field no longer delete the selected object or close the program, keys that the Engine does not use no longer print `Unknown key input` errors (which made a smoke test fail when a key reached its window), and a Debug build no longer aborts when its window is minimized. Their entries in the README and in the troubleshooting section of the build instructions are removed.
 - The 3D view draws the setup up to 100 m from its camera; it drew nothing farther than 10 m. The README's known issue keeps only the limit of the wheel (6 m).
 - The wheel brings the camera of the 3D view from 5 cm to 50 m from the point that it turns about (5 times the near plane and half the far plane); it stopped at 6 m, so the whole X-ray setup did not fit in the view with the tube far from the centre of the scene. The README's Known Issues section, which had only this entry left, is removed, and its note on gVXR's known issues moves to the Status section.
