@@ -11,11 +11,11 @@ config:
     topPadding: 60
     sectionFontSize: 14
 ---
-%% The prototype of the simulator, from 2026-11-05 (the first merge after the gap that ends the foundations) to the release v0.1.0.
+%% The prototype of the simulator, from 2026-11-05 (the first merge after the gap that ends the foundations) to the release v0.2.0.
 %% Each bar is a group of related merges of the main branch (git log --first-parent), from the first to the last day of the
-%% group, named by the work done. Kept by hand: the release v0.1.0 has its bar on the day of its merge.
+%% group, named by the work done. Kept by hand: each release has its bar on the day of its merge.
 gantt
-    title The simulator: the prototype and release v0.1.0 (5 Nov to 3 Dec 2026)
+    title The simulator: the prototype, releases v0.1.0 and v0.2.0 (5 Nov to 18 Dec 2026)
     dateFormat YYYY-MM-DD
     axisFormat %d %b
     tickInterval 1week
@@ -27,6 +27,7 @@ gantt
     A time limit for the submodule checkout      :done, 2026-11-17, 2026-11-18
     vcpkg baseline, shared GLEW, std. triplets   :done, 2026-11-21, 2026-11-23
     Build instructions, pin guard message        :done, 2026-11-23, 2026-11-25
+    Links to the pinned releases, test build     :done, 2026-12-15, 2026-12-16
 
     section gVirtualXRay
     Its latest commits                           :done, 2026-11-06, 2026-11-07
@@ -34,6 +35,9 @@ gantt
     The adapter kept alive, updated in place     :done, 2026-11-09, 2026-11-10
     Its resize test, and the resize in place     :done, 2026-11-21, 2026-11-24
     Its first release, v0.1.0, without Git LFS   :done, 2026-12-03, 2026-12-04
+
+    section Engine
+    Its release v0.10.0, with nlohmann-json      :done, 2026-12-14, 2026-12-15
 
     section Scene and controls
     Picking and materials                        :done, 2026-11-09, 2026-11-10
@@ -45,6 +49,10 @@ gantt
     Orbit camera, the view in decimetres         :done, 2026-11-12, 2026-11-13
     The tube, the detector, and the beam         :done, 2026-11-12, 2026-11-18
     A start view from the command line           :done, 2026-11-25, 2026-11-26
+    The view in centimetres                      :done, 2026-12-14, 2026-12-15
+    The tube and the beam out of the picking     :done, 2026-12-14, 2026-12-15
+    The Engine's mouse camera, the camera pose   :done, 2026-12-16, 2026-12-17
+    The single X-ray view out of the picking     :done, 2026-12-16, 2026-12-17
 
     section Documentation
     The diagram tool                             :done, 2026-11-24, 2026-11-25
@@ -52,6 +60,9 @@ gantt
     Frame, data, dependency diagrams, charts     :done, 2026-11-24, 2026-11-25
     README badges and captures                   :done, 2026-11-25, 2026-11-26
     The whole setup in the README, the documents :done, 2026-11-26, 2026-11-27
+    The diagrams that Git would not commit       :done, 2026-12-09, 2026-12-10
+    The diagrams brought up to the Engine        :done, 2026-12-16, 2026-12-17
 
     section Release
     Release v0.1.0                               :done, 2026-12-03, 2026-12-04
+    Release v0.2.0                               :done, 2026-12-18, 2026-12-19
