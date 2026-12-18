@@ -9,7 +9,7 @@ cmake_minimum_required(VERSION 3.26...4.2)
 cmake_policy(VERSION 3.26...4.2)
 
 # Project name, version, and languages
-project(XRaySimProject VERSION 0.1.0 LANGUAGES C CXX)
+project(XRaySimProject VERSION 0.2.0 LANGUAGES C CXX)
 
 # Set C++ standard: C++23, the one of gVirtualXRay, whose target requires it, and of the Engine (the Engine does not set a standard
 # when it is not the top-level project, so its targets take this one)
