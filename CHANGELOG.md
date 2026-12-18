@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The build instructions say that the `vs2022-msvc-*` and `vs2026-msvc-*` presets each need their own version of Visual Studio, and the message that the configuration gives without it.
+
 ## [0.2.0] - 2026-12-18
 
 The second release of the prototype: the simulator moves to the Engine's release v0.10.0 and drops the workarounds that the Engine's v0.9.0 required. The 3D view is drawn in centimetres, as the scene is, and reaches 100 m; the Engine's own mouse camera and picking replace the simulator's, and the tube, the detector plate, and the beam are left out of the picking; the known issues of v0.1.0 are fixed. It is built on the Engine v0.10.0 and on gVXR v0.1.0, pinned as Git submodules. It is still the prototype: the beam is monochromatic, the controls are free geometry, and the medical features are not part of this release.
