@@ -70,16 +70,89 @@ namespace
 		return { clamp_value(values[0], lower, upper), clamp_value(values[1], lower, upper), clamp_value(values[2], lower, upper) };
 	}
 
-	// Returns the radius of the sphere around the position of an object that contains it: the farthest vertex times the largest scale
-	float get_bounding_radius(const Scene_Object& object)
+	// Returns the bounds of a shape, in its local space
+	Object_Bounds compute_bounds(const Shape_Data& shape)
 	{
-		float farthest{ 0.0f };
-		for (std::size_t i = 0; i < object.shape.get_vertex_count(); ++i)
+		Object_Bounds     bounds;
+		const std::size_t vertex_count = shape.get_vertex_count();
+		if (vertex_count == 0)
+			return bounds;
+
+		const auto get_position = [&shape](std::size_t i) {
+			const float* vertex = &shape.vertices[i * Shape_Data::FLOATS_PER_VERTEX];
+			return glm::vec3{ vertex[0], vertex[1], vertex[2] };
+		};
+		glm::vec3 lowest  = get_position(0);
+		glm::vec3 highest = lowest;
+		for (std::size_t i = 1; i < vertex_count; ++i)
 		{
-			const float* vertex = &object.shape.vertices[i * Shape_Data::FLOATS_PER_VERTEX];
-			farthest            = std::max(farthest, glm::length(glm::vec3{ vertex[0], vertex[1], vertex[2] }));
+			lowest  = glm::min(lowest, get_position(i));
+			highest = glm::max(highest, get_position(i));
 		}
-		return farthest * std::max({ object.scale[0], object.scale[1], object.scale[2] });
+
+		const glm::vec3 centre    = (lowest + highest) / 2.0f;
+		const glm::vec3 half_size = (highest - lowest) / 2.0f;
+		for (std::size_t i = 0; i < vertex_count; ++i) bounds.radius = std::max(bounds.radius, glm::length(get_position(i) - centre));
+		bounds.centre    = { centre.x, centre.y, centre.z };
+		bounds.half_size = { half_size.x, half_size.y, half_size.z };
+		return bounds;
+	}
+
+	// The bounds of an object in the scene, with its transform applied: a box with its own axes, and a sphere, around the same centre
+	struct World_Bounds
+	{
+		glm::vec3 centre{ 0.0f };
+		glm::mat3 axes{ 1.0f }; // the unit vectors along the sides of the box, one per column
+		glm::vec3 half_size{ 0.0f };
+		float     radius{ 0.0f };
+	};
+
+	World_Bounds make_world_bounds(const Scene_Object& object)
+	{
+		const glm::mat4      model = make_model_matrix(object);
+		const Object_Bounds& local = object.bounds;
+		const glm::vec3      scale{ object.scale[0], object.scale[1], object.scale[2] };
+
+		World_Bounds bounds;
+		bounds.centre = glm::vec3{ model * glm::vec4{ local.centre[0], local.centre[1], local.centre[2], 1.0f } };
+		for (int axis = 0; axis < 3; ++axis) bounds.axes[axis] = glm::vec3{ model[axis] } / scale[axis]; // the scales are positive
+		bounds.half_size = glm::vec3{ local.half_size[0], local.half_size[1], local.half_size[2] } * scale;
+		bounds.radius    = local.radius * std::max({ scale.x, scale.y, scale.z });
+		return bounds;
+	}
+
+	// Returns whether two boxes have a point in common, each with its axes (unit vectors, one per column) and its half sizes, which can
+	// be zero (a rectangle). The offset goes from the centre of one to the centre of the other. Two boxes are apart if and only if their
+	// projections on some axis are apart, and it is enough to look at the axes of both and at the cross products of an axis of each
+	bool do_boxes_touch(
+		const glm::vec3& offset,
+		const glm::mat3& first_axes,
+		const glm::vec3& first_half_size,
+		const glm::mat3& second_axes,
+		const glm::vec3& second_half_size)
+	{
+		const auto are_apart_along = [&](const glm::vec3& axis) {
+			float reach{ 0.0f }; // how far the two boxes reach from their centres along the axis
+			for (int i = 0; i < 3; ++i)
+				reach += first_half_size[i] * std::abs(glm::dot(first_axes[i], axis)) +
+					second_half_size[i] * std::abs(glm::dot(second_axes[i], axis));
+			return std::abs(glm::dot(offset, axis)) >= reach;
+		};
+
+		constexpr float MIN_CROSS_LENGTH{ 1.0e-3f }; // the cross product of two parallel axes is no axis: theirs are looked at already
+		for (int i = 0; i < 3; ++i)
+		{
+			if (are_apart_along(first_axes[i]) || are_apart_along(second_axes[i]))
+				return false;
+			for (int j = 0; j < 3; ++j)
+			{
+				const glm::vec3 cross  = glm::cross(first_axes[i], second_axes[j]);
+				const float     length = glm::length(cross);
+				if (length > MIN_CROSS_LENGTH && are_apart_along(cross / length))
+					return false;
+			}
+		}
+		return true;
 	}
 } // namespace
 
@@ -134,7 +207,8 @@ Scene Scene::make_default_scene()
 // --------------
 std::uint64_t Scene::add_object(Scene_Object object)
 {
-	object.id = next_object_id++;
+	object.id     = next_object_id++;
+	object.bounds = compute_bounds(object.shape);
 	objects.push_back(std::move(object));
 	++revision;
 	return objects.back().id;
@@ -246,8 +320,11 @@ const Scene_Object* Scene::find_object_around_point(const std::array<float, 3>& 
 	const glm::vec3 position{ point[0], point[1], point[2] };
 	for (const Scene_Object& object : objects)
 	{
-		const glm::vec3 centre{ object.position[0], object.position[1], object.position[2] };
-		if (glm::length(position - centre) < get_bounding_radius(object))
+		// the point in the space of the box: its coordinates along the axes of the box, from the centre
+		const World_Bounds bounds = make_world_bounds(object);
+		const glm::vec3    offset = position - bounds.centre;
+		const glm::vec3    local  = glm::abs(offset * bounds.axes);
+		if (glm::length(offset) < bounds.radius && glm::all(glm::lessThan(local, bounds.half_size)))
 			return &object;
 	}
 	return nullptr;
@@ -263,15 +340,18 @@ const Scene_Object* Scene::find_object_touching_rectangle(
 	const glm::vec3 rectangle_centre{ centre[0], centre[1], centre[2] };
 	const glm::vec3 right_vector{ right[0], right[1], right[2] };
 	const glm::vec3 up_vector{ up[0], up[1], up[2] };
+	const glm::mat3 rectangle_axes{ right_vector, up_vector, glm::cross(right_vector, up_vector) };
+	const glm::vec3 rectangle_half_size{ half_width, half_height, 0.0f };
 	for (const Scene_Object& object : objects)
 	{
-		// the point of the rectangle that is the closest to the centre of the object: its coordinates along the sides, within the sides
-		const glm::vec3 object_centre{ object.position[0], object.position[1], object.position[2] };
-		const glm::vec3 offset      = object_centre - rectangle_centre;
-		const float     along_right = std::clamp(glm::dot(offset, right_vector), -half_width, half_width);
-		const float     along_up    = std::clamp(glm::dot(offset, up_vector), -half_height, half_height);
-		const glm::vec3 closest     = rectangle_centre + right_vector * along_right + up_vector * along_up;
-		if (glm::length(object_centre - closest) < get_bounding_radius(object))
+		// the point of the rectangle that is the closest to the centre of the sphere: its coordinates along the sides, within the sides
+		const World_Bounds bounds      = make_world_bounds(object);
+		const glm::vec3    offset      = bounds.centre - rectangle_centre;
+		const float        along_right = std::clamp(glm::dot(offset, right_vector), -half_width, half_width);
+		const float        along_up    = std::clamp(glm::dot(offset, up_vector), -half_height, half_height);
+		const glm::vec3    closest     = rectangle_centre + right_vector * along_right + up_vector * along_up;
+		if (glm::length(bounds.centre - closest) < bounds.radius &&
+			do_boxes_touch(offset, rectangle_axes, rectangle_half_size, bounds.axes, bounds.half_size))
 			return &object;
 	}
 	return nullptr;

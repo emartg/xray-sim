@@ -26,12 +26,22 @@ enum class Shape_Type
 	CYLINDER
 };
 
+// The bounds of the geometry of an object, in its local space (without its transform): a box along the axes, and a sphere around the
+// centre of the box. A long or flat object fills its box better, and a round one its sphere, so the checks use both
+struct Object_Bounds
+{
+	std::array<float, 3> centre{ 0.0f, 0.0f, 0.0f };    // of the box and of the sphere, in centimetres
+	std::array<float, 3> half_size{ 0.0f, 0.0f, 0.0f }; // half of the size of the box on each axis
+	float                radius{ 0.0f };                // of the sphere: the distance to the farthest vertex
+};
+
 struct Scene_Object
 {
 	std::uint64_t        id{ 0 }; // given by the scene that has the object (see Scene::add_object); 0: in no scene yet
 	std::string          name;
 	Shape_Type           type{ Shape_Type::CUBE };
 	Shape_Data           shape;                        // geometry, in the local space of the object
+	Object_Bounds        bounds;                       // of the geometry, computed once by the scene (see Scene::add_object)
 	std::array<float, 3> position{ 0.0f, 0.0f, 0.0f }; // in centimetres
 	std::array<float, 3> rotation{ 0.0f, 0.0f, 0.0f }; // Euler angles in degrees (the Engine's convention)
 	std::array<float, 3> scale{ 1.0f, 1.0f, 1.0f };
@@ -64,7 +74,8 @@ public:
 	// --------------
 	// Adds an object to the scene, after the others, and gives it an identifier (whatever the one it had): a number above 0 that stays
 	// the same while the scene changes and that no other object of the scene gets, not even after the object is removed. The index of an
-	// object changes when one before it is removed, so what is kept about an object is kept by its identifier. Returns the identifier
+	// object changes when one before it is removed, so what is kept about an object is kept by its identifier. It also computes the
+	// bounds of the object, whose geometry does not change afterwards. Returns the identifier
 	std::uint64_t add_object(Scene_Object object);
 
 	// Changes the material of an object. Returns false, and changes nothing, if the object or the material does not exist
@@ -95,12 +106,14 @@ public:
 	// Returns the index of the object with the given identifier, or nothing if the scene has none
 	std::optional<std::size_t> find_object_index(std::uint64_t object_id) const;
 
-	// Returns the first object whose bounding sphere (its centre is the position of the object, its radius the farthest vertex times the
-	// largest scale) contains the point, in centimetres, or null if there is none. The tube must stay outside of the objects
+	// Returns the first object whose bounds contain the point, in centimetres, or null if there is none: the point is inside both the box
+	// of the object, moved, turned, and scaled as the object is, and its sphere, enlarged by the largest scale. The tube must stay
+	// outside of the objects. The time does not depend on the number of vertices
 	const Scene_Object* find_object_around_point(const std::array<float, 3>& point) const;
 
-	// Returns the first object whose bounding sphere touches a rectangle (the detector plate), or null if there is none. The rectangle
-	// is given by its centre, two perpendicular unit vectors along its sides, and its half width and half height, in centimetres
+	// Returns the first object whose bounds touch a rectangle (the detector plate), or null if there is none: the rectangle meets both the
+	// box and the sphere of the object. The rectangle is given by its centre, two perpendicular unit vectors along its sides, and its
+	// half width and half height, in centimetres
 	const Scene_Object* find_object_touching_rectangle(
 		const std::array<float, 3>& centre,
 		const std::array<float, 3>& right,
