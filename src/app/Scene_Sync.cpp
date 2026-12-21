@@ -5,7 +5,7 @@
 
 #include "Scene_Sync.h"
 
-#include <array>
+#include <algorithm>
 #include <iostream>
 #include <utility>
 
@@ -22,56 +22,77 @@ Scene_Sync::Scene_Sync(std::shared_ptr<Scene> scene) : scene{ std::move(scene) }
 
 // Private Static Methods
 // ----------------------
-Scene_Sync::Applied_State Scene_Sync::make_applied_state(const Scene_Object& object)
+Scene_Sync::Object_Node Scene_Sync::make_object_node(const Scene_Object& object, std::uint32_t node_id)
 {
-	return Applied_State{ object.material_index, object.position, object.rotation, object.scale };
+	return Object_Node{ object.id, node_id, object.material_index, object.position, object.rotation, object.scale };
 }
 
 // Public Methods
 // --------------
 void Scene_Sync::set_node_ids(std::vector<std::uint32_t> ids)
 {
-	node_ids = std::move(ids);
-
-	// the nodes were built from the objects, so they show what the objects have now
-	applied_state.clear();
-	if (scene)
+	object_nodes.clear();
+	if (!scene || ids.size() != scene->get_objects().size())
 	{
-		for (const Scene_Object& object : scene->get_objects()) applied_state.push_back(make_applied_state(object));
+		std::cerr << "[ERROR::SCENE_SYNC::set_node_ids] There are " << ids.size() << " nodes for "
+				  << (scene ? scene->get_objects().size() : 0) << " objects" << std::endl;
+		return;
 	}
+
+	for (std::size_t i = 0; i < ids.size(); ++i) object_nodes.push_back(make_object_node(scene->get_objects()[i], ids[i]));
+	are_nodes_set = true;
 }
 
 void Scene_Sync::update()
 {
 	Core* engine = Core::get_instance();
-	if (!scene || !engine || !engine->get_node_manager() || node_ids.size() != scene->get_objects().size())
+	if (!scene || !are_nodes_set || !engine || !engine->get_node_manager())
 		return;
 
 	const std::shared_ptr<Node_Manager>& node_manager = engine->get_node_manager();
 
-	// the nodes that the user deleted in the Engine: their objects go, from the last to the first so that the indices stay valid
-	for (std::size_t i = node_ids.size(); i-- > 0;)
+	for (std::size_t i = object_nodes.size(); i-- > 0;)
 	{
-		if (node_manager->get_node_by_id(node_ids[i]))
+		const std::optional<std::size_t> object_index  = scene->find_object_index(object_nodes[i].object_id);
+		const bool                       is_node_alive = node_manager->get_node_by_id(object_nodes[i].node_id) != nullptr;
+		if (object_index && is_node_alive)
 			continue;
 
-		std::cout << "[WARNING::SCENE_SYNC::update] The node of '" << scene->get_objects()[i].name
-				  << "' was deleted in the Engine: the object is removed from the scene" << std::endl;
-		scene->remove_object(i);
-		node_ids.erase(node_ids.begin() + static_cast<std::ptrdiff_t>(i));
-		applied_state.erase(applied_state.begin() + static_cast<std::ptrdiff_t>(i));
+		if (object_index)
+		{ // the user deleted the node in the Engine: its object goes
+			std::cout << "[WARNING::SCENE_SYNC::update] The node of '" << scene->get_objects()[*object_index].name
+					  << "' was deleted in the Engine: the object is removed from the scene" << std::endl;
+			scene->remove_object(*object_index);
+		}
+		else if (is_node_alive)
+		{ // the object left the scene: its node goes, through the selection if it is selected, which clears the selection and its outline
+			const std::shared_ptr<Selection_Manager>& selection_manager = engine->get_selection_manager();
+			if (selection_manager && selection_manager->get_selected_node_id() == object_nodes[i].node_id)
+				selection_manager->delete_selected(node_manager.get());
+			else
+				node_manager->remove_node_by_id(object_nodes[i].node_id);
+		}
+		object_nodes.erase(object_nodes.begin() + static_cast<std::ptrdiff_t>(i));
+	}
+
+	// the new objects: each one gets a node
+	for (const Scene_Object& object : scene->get_objects())
+	{
+		if (std::none_of(object_nodes.begin(), object_nodes.end(), [&object](const Object_Node& other) {
+				return other.object_id == object.id;
+			}))
+			object_nodes.push_back(make_object_node(object, Scene_Builder::add_object_node(object, engine)));
 	}
 
 	// the nodes whose objects changed: the colour of the new material, and the new position, rotation, and scale
 	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
-	for (std::size_t i = 0; i < node_ids.size(); ++i)
+	for (Object_Node& state : object_nodes)
 	{
-		const Scene_Object& object = scene->get_objects()[i];
-		Applied_State&      state  = applied_state[i];
-
-		const std::shared_ptr<Node> node = node_manager->get_node_by_id(node_ids[i]);
-		if (!node)
+		const std::optional<std::size_t> object_index = scene->find_object_index(state.object_id);
+		const std::shared_ptr<Node>      node         = node_manager->get_node_by_id(state.node_id);
+		if (!object_index || !node)
 			continue;
+		const Scene_Object& object = scene->get_objects()[*object_index];
 
 		if (object.material_index != state.material_index && object.material_index < materials.size())
 		{
@@ -98,23 +119,30 @@ void Scene_Sync::update()
 
 std::uint32_t Scene_Sync::get_node_id(std::size_t object_index) const
 {
-	return object_index < node_ids.size() ? node_ids[object_index] : 0;
+	if (!scene || object_index >= scene->get_objects().size())
+		return 0;
+
+	const std::uint64_t object_id   = scene->get_objects()[object_index].id;
+	const auto          object_node = std::find_if(object_nodes.begin(), object_nodes.end(), [object_id](const Object_Node& other) {
+		return other.object_id == object_id;
+	});
+	return object_node != object_nodes.end() ? object_node->node_id : 0;
 }
 
 std::optional<std::size_t> Scene_Sync::get_selected_object() const
 {
 	Core* engine = Core::get_instance();
-	if (!engine || !engine->get_selection_manager())
+	if (!scene || !engine || !engine->get_selection_manager())
 		return std::nullopt;
 
 	const std::uint32_t selected_id = engine->get_selection_manager()->get_selected_node_id();
 	if (selected_id == 0)
 		return std::nullopt;
 
-	for (std::size_t i = 0; i < node_ids.size(); ++i)
+	for (const Object_Node& object_node : object_nodes)
 	{
-		if (node_ids[i] == selected_id)
-			return i;
+		if (object_node.node_id == selected_id)
+			return scene->find_object_index(object_node.object_id);
 	}
 	return std::nullopt;
 }

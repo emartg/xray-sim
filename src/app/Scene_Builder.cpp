@@ -55,28 +55,33 @@ std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine
 	light->set_name(String_Utils::generate_id_prefixed_name(light));
 	node_manager->add_node(std::move(light));
 
-	// a node for each object, with the geometry and the transform of the scene (in centimetres, as the view is)
-	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
-	std::vector<std::uint32_t>         node_ids;
+	// a node for each object
+	std::vector<std::uint32_t> node_ids;
 	node_ids.reserve(scene.get_objects().size());
-	for (const Scene_Object& object : scene.get_objects())
-	{
-		const Scene_Material& material = materials[object.material_index < materials.size() ? object.material_index : 0];
-
-		auto node = std::make_shared<Shape_Model>(
-			object.name,
-			object.shape.vertices,
-			object.shape.indices,
-			glm::vec3{ object.position[0], object.position[1], object.position[2] },
-			glm::quat{ glm::radians(glm::vec3{ object.rotation[0], object.rotation[1], object.rotation[2] }) },
-			glm::vec3{ object.scale[0], object.scale[1], object.scale[2] });
-		set_node_colour(*node, material.albedo);
-		node->set_name(String_Utils::generate_id_prefixed_name(node));
-		node_ids.push_back(node->get_id());
-		node_manager->add_node(std::move(node));
-	}
+	for (const Scene_Object& object : scene.get_objects()) node_ids.push_back(add_object_node(object, engine));
 
 	return node_ids;
+}
+
+std::uint32_t Scene_Builder::add_object_node(const Scene_Object& object, Core* engine)
+{
+	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
+	const Scene_Material&              material  = materials[object.material_index < materials.size() ? object.material_index : 0];
+
+	// the geometry and the transform of the scene (in centimetres, as the view is)
+	auto node = std::make_shared<Shape_Model>(
+		object.name,
+		object.shape.vertices,
+		object.shape.indices,
+		glm::vec3{ object.position[0], object.position[1], object.position[2] },
+		glm::quat{ glm::radians(glm::vec3{ object.rotation[0], object.rotation[1], object.rotation[2] }) },
+		glm::vec3{ object.scale[0], object.scale[1], object.scale[2] });
+	set_node_colour(*node, material.albedo);
+	node->set_name(String_Utils::generate_id_prefixed_name(node));
+
+	const std::uint32_t node_id = node->get_id();
+	engine->get_node_manager()->add_node(std::move(node));
+	return node_id;
 }
 
 void Scene_Builder::set_node_colour(Node& node, const std::array<float, 4>& colour)

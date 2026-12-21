@@ -165,31 +165,14 @@ void Xray_View::apply_setup(bool should_recreate)
 		auto       new_adapter  = std::make_unique<Gvxr_Adapter>();
 		adapter_create_ms       = get_milliseconds_since(create_start);
 
+		// the meshes are uploaded in millimetres, one at a time, and moved by the transform of each object
+		scene_ms = 0.0;
+		applied_objects.clear();
 		error = new_adapter->initialise(setup.make_beam(), setup.make_detector());
-		if (error.empty())
-		{ // the meshes are uploaded in millimetres, with the transform of each object applied
-			const auto                   scene_start = std::chrono::steady_clock::now();
-			const std::vector<Xray_Mesh> meshes      = scene->make_xray_local_meshes();
-			scene_ms                                 = get_milliseconds_since(scene_start);
-			for (std::size_t i = 0; i < meshes.size() && error.empty(); ++i)
-			{
-				error = new_adapter->add_mesh(meshes[i]);
-				if (error.empty())
-					error = new_adapter->set_mesh_transform(i, scene->get_xray_transform(i));
-			}
-		}
+		for (std::size_t i = 0; i < scene->get_objects().size() && error.empty(); ++i) error = add_object_mesh(*new_adapter, i);
 
-		adapter = std::move(new_adapter); // kept even after a failure, so that the initialisation is not tried again every frame
-
-		// the scene that the X-ray scene shows
+		adapter          = std::move(new_adapter); // kept even after a failure, so that the initialisation is not tried again every frame
 		applied_revision = scene->get_revision();
-		applied_materials.clear();
-		applied_transforms.clear();
-		for (std::size_t i = 0; i < scene->get_objects().size(); ++i)
-		{
-			applied_materials.push_back(scene->get_objects()[i].material_index);
-			applied_transforms.push_back(scene->get_xray_transform(i));
-		}
 	}
 	image_setup = setup;
 
@@ -202,7 +185,7 @@ void Xray_View::apply_setup(bool should_recreate)
 	compute();
 
 	apply_ms = get_milliseconds_since(apply_start);
-	if (!error.empty())
+	if (!is_image_valid) // a failure, or a scene without objects
 		return;
 	image_times.push_back(std::chrono::steady_clock::now());
 	if (!is_console_output_enabled)
@@ -225,6 +208,22 @@ void Xray_View::apply_setup(bool should_recreate)
 			  << std::endl;
 }
 
+std::string Xray_View::add_object_mesh(Gvxr_Adapter& target, std::size_t object_index)
+{
+	const Scene_Object& object      = scene->get_objects()[object_index];
+	const auto          scene_start = std::chrono::steady_clock::now();
+	const Xray_Mesh     mesh        = scene->make_xray_local_mesh(object_index);
+	scene_ms += get_milliseconds_since(scene_start);
+
+	Applied_Object applied{ object.id, 0, object.material_index, scene->get_xray_transform(object_index) };
+	std::string    reason = target.add_mesh(mesh, applied.mesh_id);
+	if (reason.empty())
+		reason = target.set_mesh_transform(applied.mesh_id, applied.transform);
+	if (reason.empty())
+		applied_objects.push_back(applied);
+	return reason;
+}
+
 void Xray_View::update_scene()
 {
 	// a reason that stopped the last change is looked at again every frame, because the scene may have changed back
@@ -240,40 +239,75 @@ void Xray_View::update_scene()
 	if (!problem.empty())
 		return;
 
-	// the objects changed, or the adapter failed: a new adapter takes the scene
-	const std::vector<Scene_Object>& objects = scene->get_objects();
-	if (!error.empty() || objects.size() != applied_materials.size())
+	// the adapter failed: a new adapter takes the scene
+	if (!error.empty())
 	{
 		apply_setup(true);
 		return;
 	}
 
-	// the materials and the transforms: the meshes keep their place in the renderer, which takes the changes in place
+	const auto  update_start = std::chrono::steady_clock::now();
+	std::size_t removed_count{ 0 }, added_count{ 0 };
+	bool        is_changed{ was_stopped };
+
+	// the objects that left the scene: their meshes leave the X-ray scene, and the other meshes stay on the GPU
+	for (std::size_t i = applied_objects.size(); i-- > 0 && error.empty();)
+	{
+		if (scene->find_object_index(applied_objects[i].object_id))
+			continue;
+		error = adapter->remove_mesh(applied_objects[i].mesh_id);
+		if (error.empty())
+		{
+			applied_objects.erase(applied_objects.begin() + static_cast<std::ptrdiff_t>(i));
+			++removed_count;
+		}
+	}
+
+	// the new objects, and the materials and the transforms of the others, which the renderer takes in place
+	const std::vector<Scene_Object>&   objects   = scene->get_objects();
 	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
-	bool                               is_changed{ was_stopped };
 	for (std::size_t i = 0; i < objects.size() && error.empty(); ++i)
 	{
-		if (objects[i].material_index != applied_materials[i])
+		const auto applied = std::find_if(applied_objects.begin(), applied_objects.end(), [&objects, i](const Applied_Object& other) {
+			return other.object_id == objects[i].id;
+		});
+		if (applied == applied_objects.end())
 		{
-			error =
-				adapter->set_mesh_material(i, materials[objects[i].material_index < materials.size() ? objects[i].material_index : 0].xray);
+			error = add_object_mesh(*adapter, i);
+			if (error.empty())
+				++added_count;
+			continue;
+		}
+
+		if (objects[i].material_index != applied->material_index)
+		{
+			error = adapter->set_mesh_material(
+				applied->mesh_id,
+				materials[objects[i].material_index < materials.size() ? objects[i].material_index : 0].xray);
 			if (error.empty())
 			{
-				applied_materials[i] = objects[i].material_index;
-				is_changed           = true;
+				applied->material_index = objects[i].material_index;
+				is_changed              = true;
 			}
 		}
 
 		const std::array<float, 16> transform = scene->get_xray_transform(i);
-		if (error.empty() && transform != applied_transforms[i])
+		if (error.empty() && transform != applied->transform)
 		{
-			error = adapter->set_mesh_transform(i, transform);
+			error = adapter->set_mesh_transform(applied->mesh_id, transform);
 			if (error.empty())
 			{
-				applied_transforms[i] = transform;
-				is_changed            = true;
+				applied->transform = transform;
+				is_changed         = true;
 			}
 		}
+	}
+	if (removed_count > 0 || added_count > 0)
+	{
+		is_changed = true;
+		if (is_console_output_enabled)
+			std::cout << "[INFO::XRAY_VIEW::update_scene] " << removed_count << " meshes removed and " << added_count
+					  << " added in place in " << get_milliseconds_since(update_start) << " ms" << std::endl;
 	}
 	applied_revision = scene->get_revision();
 
@@ -333,6 +367,11 @@ void Xray_View::compute()
 {
 	if (!adapter || !error.empty())
 		return;
+	if (applied_objects.empty())
+	{ // the library needs at least one mesh: a scene without objects has no image
+		is_image_valid = false;
+		return;
+	}
 
 	const auto start = std::chrono::steady_clock::now();
 	error            = adapter->compute_image(image);
@@ -711,27 +750,38 @@ void Xray_View::draw_window()
 		ImGui::TextColored(ImVec4{ 1.0f, 0.4f, 0.4f, 1.0f }, "Error: %s", error.c_str());
 		ImGui::PopTextWrapPos();
 	}
-	else if (is_image_valid)
+	else if (scene->get_objects().empty())
+	{
+		ImGui::TextWrapped("The scene has no objects, so there is no X-ray image.");
+	}
+	else
 	{
 		if (!geometry_problem.empty())
 		{ // the wrap position of 0 is the edge of the content region
 			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextColored(ImVec4{ 1.0f, 0.75f, 0.3f, 1.0f }, "Not computed: %s. The last image is shown.", geometry_problem.c_str());
+			ImGui::TextColored(
+				ImVec4{ 1.0f, 0.75f, 0.3f, 1.0f },
+				"Not computed: %s.%s",
+				geometry_problem.c_str(),
+				is_image_valid ? " The last image is shown." : "");
 			ImGui::PopTextWrapPos();
 		}
-		ImGui::TextWrapped(
-			"%u x %u pixels of %.1f mm, %.0f keV, computed in %.0f ms",
-			image.width,
-			image.height,
-			image_setup.pixel_size,
-			image_setup.energy,
-			compute_time_ms);
+		if (is_image_valid)
+		{
+			ImGui::TextWrapped(
+				"%u x %u pixels of %.1f mm, %.0f keV, computed in %.0f ms",
+				image.width,
+				image.height,
+				image_setup.pixel_size,
+				image_setup.energy,
+				compute_time_ms);
+		}
 	}
 
 	if (is_texture_dirty)
 		update_texture();
 
-	if (texture != 0 && !is_single_view)
+	if (get_is_image_shown() && !is_single_view)
 	{ // the first row of the image is the bottom of the detector, which is the bottom of the texture: the image is flipped vertically,
 	  // and also horizontally when it is seen from the source (see Xray_Display::get_texture_corners)
 		ImVec2 offset;
@@ -740,7 +790,7 @@ void Xray_View::draw_window()
 		const std::array<float, 4> corners = Xray_Display::get_texture_corners(display_settings);
 		ImGui::Image(get_texture_id(texture), size, ImVec2{ corners[0], corners[1] }, ImVec2{ corners[2], corners[3] });
 	}
-	else if (texture != 0)
+	else if (get_is_image_shown())
 	{
 		ImGui::TextWrapped("The image is shown behind the windows.");
 	}
@@ -753,7 +803,7 @@ void Xray_View::draw_background() const
 	const ImVec2 display   = ImGui::GetIO().DisplaySize;
 	ImDrawList*  draw_list = ImGui::GetBackgroundDrawList();
 	draw_list->AddRectFilled(ImVec2{ 0.0f, 0.0f }, display, IM_COL32(0, 0, 0, 255));
-	if (texture != 0)
+	if (get_is_image_shown())
 	{
 		ImVec2 offset;
 		ImVec2 size;

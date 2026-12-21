@@ -80,13 +80,13 @@ if(XRSIM_BUILD_TESTS)
 		# Test of the X-ray view: in the first frame, it computes the X-ray image of the default scene and checks that each
 		# object attenuates the beam where it projects and that the corners are not attenuated; then it changes the material of an
 		# object and deletes the node of another one, as the user does, and checks that the Engine's nodes, the scene, and the X-ray
-		# image follow; it clicks at the centre of the 3D view and checks which object is selected; and it orbits the camera of the
-		# 3D view about that object, pans it, and dollies it, and checks where the Engine's camera is; it checks that the tube, the
-		# detector, and the edges of the beam are drawn where the setup puts them, follow another setup, and can be hidden; and it
-		# clicks through the volume of the beam from beside it; and it turns the single X-ray view on and checks that it covers the
-		# 3D view for the mouse (the Engine answers a click in the next frame, and the single view is drawn in the next frame, so the
-		# test runs eight frames, and it passes only when the last check reports its success). The smoke test above shows the image
-		# too, without checking it
+		# image follow; it removes objects of the scene and adds them again, and checks the same; it clicks at the centre of the 3D
+		# view and checks which object is selected; and it orbits the camera of the 3D view about that object, pans it, and dollies
+		# it, and checks where the Engine's camera is; it checks that the tube, the detector, and the edges of the beam are drawn
+		# where the setup puts them, follow another setup, and can be hidden; and it clicks through the volume of the beam from
+		# beside it; and it turns the single X-ray view on and checks that it covers the 3D view for the mouse (the Engine answers a
+		# click in the next frame, and the single view is drawn in the next frame, so the test runs eight frames, and it passes only
+		# when the last check reports its success). The smoke test above shows the image too, without checking it
 		add_test(NAME XRSim_Xray_View_Test COMMAND XRSim --frames 8 --xray-view-test)
 		set_tests_properties(XRSim_Xray_View_Test PROPERTIES
 			LABELS smoke

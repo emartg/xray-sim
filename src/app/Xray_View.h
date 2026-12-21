@@ -62,7 +62,8 @@ public:
 	void draw();
 
 	// Takes the changes of the scene (called every frame by draw): the X-ray scene follows the materials and the transforms of the objects
-	// in place, and is created again if the objects changed. Does nothing if the scene did not change since the last image. If the source
+	// in place, and the meshes of the objects that were added or removed are added or removed in place too. Without objects there is no
+	// image, which is not an error (the X-ray window says it). Does nothing if the scene did not change since the last image. If the source
 	// or the centre of the detector is inside an object (see get_geometry_problem), nothing is computed and the last image stays
 	void update_scene();
 
@@ -96,6 +97,15 @@ public:
 	// object), or an empty string. The last image stays on the screen while there is a reason
 	const std::string& get_geometry_problem() const { return geometry_problem; }
 
+	// Returns whether there is an image of the scene that is valid (not after a failure, and not for a scene without objects)
+	bool get_is_image_valid() const { return is_image_valid; }
+
+	// Returns whether the last image came from the adapter updated in place, and not from a new one (the view test uses it)
+	bool get_was_updated_in_place() const { return was_updated_in_place; }
+
+	// The reason why the adapter or the image failed, or an empty string
+	const std::string& get_error() const { return error; }
+
 	// Setters
 	// Shows the image as the background of the whole window, in place of the 3D view, or not, as the checkbox of the X-ray window does
 	// (the view test uses it)
@@ -111,7 +121,12 @@ private:
 	// get_images_in_last_seconds)
 	void apply_setup(bool should_recreate = false);
 
-	// Computes the X-ray image of the scene with the adapter, and measures the time it takes. Sets the error on failure
+	// Gives the mesh of an object of the scene, with its transform and its material, to an adapter, and remembers what it shows. Returns
+	// an empty string if it succeeds, or the reason of the failure
+	std::string add_object_mesh(Gvxr_Adapter& target, std::size_t object_index);
+
+	// Computes the X-ray image of the scene with the adapter, and measures the time it takes. Sets the error on failure. Without a mesh
+	// there is no image, and no error
 	void compute();
 
 	// Converts the image to grey values with the display settings and uploads them to the texture (it is created the first time,
@@ -151,17 +166,28 @@ private:
 	// format of the Engine
 	void check_image();
 
+	// Returns whether the texture has an image to show: not before the first one, nor when the X-ray scene has no object
+	bool get_is_image_shown() const { return texture != 0 && !applied_objects.empty(); }
+
 	// Private Attributes
 	// ------------------
-	std::shared_ptr<const Scene>       scene;
-	std::unique_ptr<Gvxr_Adapter>      adapter;
-	std::string                        error; // the reason the adapter or the image failed; empty if there is none
-	bool                               is_check_requested{ false };
-	bool                               is_check_passed{ false };
-	std::uint64_t                      applied_revision{ 0 }; // the revision of the scene that the X-ray scene shows
-	std::vector<std::size_t>           applied_materials;     // the material of each mesh of the X-ray scene
-	std::vector<std::array<float, 16>> applied_transforms;    // the transform of each mesh of the X-ray scene
-	std::string                        geometry_problem;      // why the scene or the setup was not computed; empty if it was
+	// What the X-ray scene shows of an object: its identifier in the scene, the one of its mesh in the adapter, and what the mesh has
+	struct Applied_Object
+	{
+		std::uint64_t         object_id{ 0 };
+		std::uint32_t         mesh_id{ 0 };
+		std::size_t           material_index{ 0 };
+		std::array<float, 16> transform{};
+	};
+
+	std::shared_ptr<const Scene>  scene;
+	std::unique_ptr<Gvxr_Adapter> adapter;
+	std::string                   error; // the reason the adapter or the image failed; empty if there is none
+	bool                          is_check_requested{ false };
+	bool                          is_check_passed{ false };
+	std::uint64_t                 applied_revision{ 0 }; // the revision of the scene that the X-ray scene shows
+	std::vector<Applied_Object>   applied_objects;       // the objects that the X-ray scene shows, in the order of its meshes
+	std::string                   geometry_problem;      // why the scene or the setup was not computed; empty if it was
 	bool is_console_output_enabled{ false }; // true: every image prints its times to the console (the user's option, and the check's)
 
 	Xray_Setup         setup;                     // the values that the user chooses
@@ -179,7 +205,7 @@ private:
 	double       update_ms{ 0.0 };              // the update of the beam and of the detector in place (0 for a new adapter)
 	double       adapter_reset_ms{ 0.0 };       // the destruction of the old adapter
 	double       adapter_create_ms{ 0.0 };      // the construction of the new adapter (the objects of the library, before initialise)
-	double       scene_ms{ 0.0 };               // the meshes of the scene in the units of the library
+	double       scene_ms{ 0.0 };               // the meshes of the scene in the units of the library, for a new adapter
 	double       mirror_ms{ 0.0 };              // the mirror of the image and the search of the reference value
 	double       grey_ms{ 0.0 };                // the conversion to grey values
 	double       upload_ms{ 0.0 };              // the creation of the texture, if it is new, and the copy of the grey values to it

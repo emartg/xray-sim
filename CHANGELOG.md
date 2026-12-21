@@ -12,7 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The X-ray image takes the objects that are added to the scene or removed from it in place: only their meshes are uploaded or freed (`Gvxr_Adapter::remove_mesh` is new), and the adapter of gVirtualXRay is no longer created again, so that deleting a small object beside a big one does not upload the big one again.
+- Each object of a `Scene` has an identifier that stays the same while the scene changes (`Scene_Object::id`, given by `Scene::add_object`, and `Scene::find_object_index`), and so has each mesh of `Gvxr_Adapter`, whose methods take it in place of an index. `Xray_View` and `Scene_Sync` pair the objects with their meshes and their nodes by these identifiers, not by their place in the list. `Scene_Sync` also gives a node to an object that is added to the scene, and removes the node of one that is removed. `Scene::make_xray_local_mesh` (one object) replaces `make_xray_local_meshes`.
 - The build instructions say that the `vs2022-msvc-*` and `vs2026-msvc-*` presets each need their own version of Visual Studio, and the message that the configuration gives without it.
+
+### Fixed
+
+- A scene whose last object was deleted showed an error of the X-ray library in the `X-ray` window. It now says that there are no objects, and the last image is no longer shown.
 
 ## [0.2.0] - 2026-12-18
 

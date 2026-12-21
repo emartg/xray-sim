@@ -38,6 +38,10 @@ public:
 	// node's overrides. The Engine has to be initialised
 	static std::array<float, 4> get_node_colour(const Core& engine, const Node& node);
 
+	// Creates the node of an object of a scene, with its geometry, its transform, and the colour of its material, and adds it to the
+	// Engine, which has to be initialised. Returns the id of the node
+	static std::uint32_t add_object_node(const Scene_Object& object, Core* engine);
+
 	// Creates the camera (at the start view, or else looking at the objects from the front and above), a directional light, and a node
 	// for each object of the scene, and adds them to the Engine. The Engine has to be initialised. Returns the id of the node of each
 	// object, in the order of the objects of the scene (the camera and the light have ids too, and are not in the list)

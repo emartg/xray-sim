@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ enum class Shape_Type
 
 struct Scene_Object
 {
+	std::uint64_t        id{ 0 }; // given by the scene that has the object (see Scene::add_object); 0: in no scene yet
 	std::string          name;
 	Shape_Type           type{ Shape_Type::CUBE };
 	Shape_Data           shape;                        // geometry, in the local space of the object
@@ -60,8 +62,10 @@ public:
 
 	// Public Methods
 	// --------------
-	// Adds an object to the scene
-	void add_object(Scene_Object object);
+	// Adds an object to the scene, after the others, and gives it an identifier (whatever the one it had): a number above 0 that stays
+	// the same while the scene changes and that no other object of the scene gets, not even after the object is removed. The index of an
+	// object changes when one before it is removed, so what is kept about an object is kept by its identifier. Returns the identifier
+	std::uint64_t add_object(Scene_Object object);
 
 	// Changes the material of an object. Returns false, and changes nothing, if the object or the material does not exist
 	bool set_object_material(std::size_t object_index, std::size_t material_index);
@@ -80,13 +84,16 @@ public:
 	// object applied to its vertices and the X-ray material of its material
 	std::vector<Xray_Mesh> make_xray_meshes() const;
 
-	// Returns the triangle meshes of the objects in millimetres, in the local space of each object (no transform applied), for the X-ray
-	// library to move them in place with get_xray_transform
-	std::vector<Xray_Mesh> make_xray_local_meshes() const;
+	// Returns the triangle mesh of an object in millimetres, in the local space of the object (no transform applied), for the X-ray
+	// library to move it in place with get_xray_transform (an empty mesh if the object does not exist)
+	Xray_Mesh make_xray_local_mesh(std::size_t object_index) const;
 
 	// Returns the transform of an object for the X-ray library: 16 floats in the column-major order of OpenGL, with the translation in
-	// the last column in millimetres, to apply to the positions of make_xray_local_meshes (the identity if the object does not exist)
+	// the last column in millimetres, to apply to the positions of make_xray_local_mesh (the identity if the object does not exist)
 	std::array<float, 16> get_xray_transform(std::size_t object_index) const;
+
+	// Returns the index of the object with the given identifier, or nothing if the scene has none
+	std::optional<std::size_t> find_object_index(std::uint64_t object_id) const;
 
 	// Returns the first object whose bounding sphere (its centre is the position of the object, its radius the farthest vertex times the
 	// largest scale) contains the point, in centimetres, or null if there is none. The tube must stay outside of the objects
@@ -111,5 +118,6 @@ private:
 	// Private Attributes
 	// ------------------
 	std::vector<Scene_Object> objects;
+	std::uint64_t             next_object_id{ 1 }; // the identifier of the next object that is added
 	std::uint64_t             revision{ 0 };
 };

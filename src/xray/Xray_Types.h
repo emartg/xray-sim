@@ -58,8 +58,8 @@ struct Xray_Timings
 	double glew_ms{ 0.0 };                // adopting the current context (loads the functions of the library)
 	double renderer_initialise_ms{ 0.0 }; // the initialisation of the renderer: shaders, framebuffers, and textures (part of it too)
 	double add_meshes_ms{ 0.0 };          // all the add_mesh calls
-	double update_ms{ 0.0 };              // all the update_beam, update_detector, set_mesh_transform, and set_mesh_material calls
-	unsigned int mesh_count{ 0 };         // the meshes that were added
+	double update_ms{ 0.0 };              // all the calls that change what the adapter holds in place (update_beam to set_mesh_material)
+	unsigned int mesh_count{ 0 };         // the meshes of the X-ray scene
 	double       computation_ms{ 0.0 };   // the computation of the last image, until the GPU has finished
 	double       read_back_ms{ 0.0 };     // the copy of the last image from the GPU to the memory
 };
