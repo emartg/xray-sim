@@ -76,9 +76,16 @@ private:
 	// result with the format of the Engine
 	void run_scene_change_test();
 
+	// Removes the first, a middle, the last, and then every object of the scene, and adds them again, and checks after each step that each
+	// object has its node, that the X-ray image was updated in place and is the one of a new adapter, and that a scene without objects has
+	// no image and no error. It leaves the objects as they were, with new nodes, so the click of the next test also checks that a node
+	// that was added later can be selected. Runs once, after run_scene_change_test (--xray-view-test). It prints the result with the
+	// format of the Engine
+	void run_object_list_test();
+
 	// Checks that a click in the 3D view selects an object: the first call queues a click at the centre of the window, where the default
 	// scene shows the aluminium cube, and the next frames check which object is selected (the Engine resolves a click in the frame
-	// after it). Runs after run_scene_change_test (--xray-view-test). It prints the result with the format of the Engine
+	// after it). Runs after run_object_list_test (--xray-view-test). It prints the result with the format of the Engine
 	void run_selection_test();
 
 	// Checks the camera of the 3D view through the Engine's mouse camera: update_camera enables it as the mouse and the view ask, and

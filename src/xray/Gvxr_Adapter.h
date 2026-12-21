@@ -12,7 +12,7 @@
 #pragma once
 
 #include <array>
-#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -53,9 +53,9 @@ public:
 	std::string initialise(const Xray_Beam& beam, const Xray_Detector& detector);
 
 	// Adds a mesh to the X-ray scene (its data is copied, and uploaded to the GPU once) as an object that can be moved afterwards
-	// (see set_mesh_transform). The meshes are numbered from 0 in the order in which they are added. Returns an empty string if
-	// it succeeds, or the reason of the failure
-	std::string add_mesh(const Xray_Mesh& mesh);
+	// (see set_mesh_transform). The mesh gets an identifier, a number above 0 that no other mesh of this adapter gets, not even after
+	// the mesh is removed. Returns an empty string if it succeeds, or the reason of the failure (the identifier is then 0)
+	std::string add_mesh(const Xray_Mesh& mesh, std::uint32_t& mesh_id);
 
 	// The following functions change what the adapter holds in place, with no new renderer: the next image takes the change. They
 	// return an empty string if they succeed, or the reason of the failure
@@ -67,12 +67,15 @@ public:
 	// initialises the renderer again in place, and keeps the meshes, their transforms, and their materials
 	std::string update_detector(const Xray_Detector& detector);
 
+	// Removes a mesh from the X-ray scene and frees its data. The other meshes keep their identifiers, and are not uploaded again
+	std::string remove_mesh(std::uint32_t mesh_id);
+
 	// Sets the transform of a mesh: 16 floats in the column-major order of OpenGL, with the translation in the last column, in
 	// millimetres, applied to the positions that add_mesh received
-	std::string set_mesh_transform(std::size_t index, const std::array<float, 16>& matrix);
+	std::string set_mesh_transform(std::uint32_t mesh_id, const std::array<float, 16>& matrix);
 
 	// Changes the material of a mesh
-	std::string set_mesh_material(std::size_t index, const Xray_Material& material);
+	std::string set_mesh_material(std::uint32_t mesh_id, const Xray_Material& material);
 
 	// Sets to zero the times that add up over the calls (the state guard, the initialisation, the meshes, and the updates), so that
 	// the next calls are measured alone. The number of meshes and the times of the last image are kept

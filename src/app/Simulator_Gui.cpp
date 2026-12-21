@@ -149,8 +149,8 @@ namespace
 	}
 
 	// Checks that what the adapter changes in place gives the image of a new adapter: the material and the transform of a mesh, the
-	// beam and the detector, and then another number of pixels (wider than high, from a square detector). Returns an empty string if it
-	// does, or the reason of the failure. No other adapter may be alive: the library keeps one graphics context
+	// beam and the detector, then another number of pixels (wider than high, from a square detector), and the removal of meshes. Returns an
+	// empty string if it does, or the reason of the failure. No other adapter may be alive: the library keeps one graphics context
 	std::string check_in_place_updates(const Xray_Beam& beam, const Xray_Detector& detector)
 	{
 		const Xray_Material aluminium{ "Al", 2.699 };
@@ -177,18 +177,22 @@ namespace
 		Xray_Image updated;
 		Xray_Image resized;
 		Xray_Image fresh;
+		Xray_Image three_cubes;
+		Xray_Image after_removal;
+		Xray_Image after_empty;
 		Xray_Image fresh_resized;
 		{
-			Gvxr_Adapter adapter;
-			std::string  error = adapter.initialise(beam, detector);
+			Gvxr_Adapter  adapter;
+			std::uint32_t cube_id{ 0 };
+			std::string   error = adapter.initialise(beam, detector);
 			if (error.empty())
-				error = adapter.add_mesh(make_cube("Cube", 100.0f, Xray_Material{ "H2O", 1.0 }));
+				error = adapter.add_mesh(make_cube("Cube", 100.0f, Xray_Material{ "H2O", 1.0 }), cube_id);
 			if (error.empty())
 				error = adapter.compute_image(first);
 			if (error.empty())
-				error = adapter.set_mesh_material(0, aluminium);
+				error = adapter.set_mesh_material(cube_id, aluminium);
 			if (error.empty())
-				error = adapter.set_mesh_transform(0, translation);
+				error = adapter.set_mesh_transform(cube_id, translation);
 			if (error.empty())
 				error = adapter.compute_image(moved);
 			if (error.empty())
@@ -208,18 +212,62 @@ namespace
 			empty_detector.width_in_pixels = 0;
 			if (adapter.update_detector(empty_detector).empty())
 				return "A detector without pixels was accepted in place";
-			if (adapter.set_mesh_transform(1, translation).empty() || adapter.set_mesh_material(1, aluminium).empty())
+			if (adapter.set_mesh_transform(cube_id + 1, translation).empty() || adapter.set_mesh_material(cube_id + 1, aluminium).empty() ||
+				adapter.remove_mesh(cube_id + 1).empty())
 				return "A mesh that does not exist was accepted";
+		}
+
+		{ // the meshes that are removed: with an iron cube before the water cube and an aluminium one after it, both removed, the image is
+		  // the first one again. The identifiers of the removed meshes are not used again, and an empty adapter takes a new mesh
+			Gvxr_Adapter    adapter;
+			std::uint32_t   iron_id{ 0 }, water_id{ 0 }, aluminium_id{ 0 }, last_id{ 0 };
+			const Xray_Mesh water = make_cube("Water cube", 100.0f, Xray_Material{ "H2O", 1.0 });
+			std::string     error = adapter.initialise(beam, detector);
+			if (error.empty())
+				error = adapter.add_mesh(make_cube("Iron cube", 40.0f, Xray_Material{ "Fe", 7.874 }), iron_id);
+			if (error.empty())
+				error = adapter.add_mesh(water, water_id);
+			if (error.empty())
+				error = adapter.add_mesh(make_cube("Aluminium cube", 60.0f, aluminium), aluminium_id);
+			if (error.empty())
+				error = adapter.compute_image(three_cubes);
+			if (error.empty())
+				error = adapter.remove_mesh(iron_id);
+			if (error.empty())
+				error = adapter.remove_mesh(aluminium_id);
+			if (error.empty())
+				error = adapter.compute_image(after_removal);
+			if (!error.empty())
+				return "Removal: " + error;
+			if (adapter.get_timings().mesh_count != 1)
+				return "The adapter should count one mesh after the removal of two";
+			if (adapter.remove_mesh(iron_id).empty() || adapter.set_mesh_transform(aluminium_id, translation).empty() ||
+				adapter.set_mesh_material(iron_id, aluminium).empty())
+				return "A mesh that was removed was accepted";
+
+			Xray_Image no_image;
+			error = adapter.remove_mesh(water_id);
+			if (error.empty() && adapter.compute_image(no_image).empty())
+				return "An image without a mesh was accepted";
+			if (error.empty())
+				error = adapter.add_mesh(water, last_id);
+			if (error.empty())
+				error = adapter.compute_image(after_empty);
+			if (!error.empty())
+				return "Removal of the last mesh: " + error;
+			if (iron_id == 0 || last_id == iron_id || last_id == water_id || last_id == aluminium_id)
+				return "The identifier of a removed mesh was used again";
 		}
 
 		{ // the same state, built from scratch: an aluminium cube moved 30 mm along x in its positions, and the changed beam and detector
 			Xray_Mesh cube = make_cube("Cube", 100.0f, aluminium);
 			for (std::size_t i = 0; i < cube.positions.size(); i += 3) cube.positions[i] += 30.0f;
 
-			Gvxr_Adapter adapter;
-			std::string  error = adapter.initialise(changed_beam, changed_detector);
+			Gvxr_Adapter  adapter;
+			std::uint32_t cube_id{ 0 };
+			std::string   error = adapter.initialise(changed_beam, changed_detector);
 			if (error.empty())
-				error = adapter.add_mesh(cube);
+				error = adapter.add_mesh(cube, cube_id);
 			if (error.empty())
 				error = adapter.compute_image(fresh);
 			if (!error.empty())
@@ -230,10 +278,11 @@ namespace
 			Xray_Mesh cube = make_cube("Cube", 100.0f, aluminium);
 			for (std::size_t i = 0; i < cube.positions.size(); i += 3) cube.positions[i] += 30.0f;
 
-			Gvxr_Adapter adapter;
-			std::string  error = adapter.initialise(changed_beam, resized_detector);
+			Gvxr_Adapter  adapter;
+			std::uint32_t cube_id{ 0 };
+			std::string   error = adapter.initialise(changed_beam, resized_detector);
 			if (error.empty())
-				error = adapter.add_mesh(cube);
+				error = adapter.add_mesh(cube, cube_id);
 			if (error.empty())
 				error = adapter.compute_image(fresh_resized);
 			if (!error.empty())
@@ -266,6 +315,19 @@ namespace
 			return "The image updated in place is not the one of a new adapter";
 		if (!(largest_difference(resized, fresh_resized) <= 1.0e-3f * beam_value))
 			return "The image resized in place is not the one of a new adapter";
+
+		if (three_cubes.pixels.size() != first.pixels.size() || after_removal.pixels.size() != first.pixels.size() ||
+			after_empty.pixels.size() != first.pixels.size())
+			return "The images of the removal have different sizes";
+		std::cout << "[INFO::SIMULATOR_GUI::run_xray_self_test] two cubes more change the first image by "
+				  << largest_difference(first, three_cubes) << ", and it differs by " << largest_difference(first, after_removal)
+				  << " after they are removed, and by " << largest_difference(first, after_empty)
+				  << " after the last mesh is removed and added again" << std::endl;
+		if (!(largest_difference(first, three_cubes) > 0.05f * first_beam_value))
+			return "The meshes that were added did not change the image";
+		if (!(largest_difference(first, after_removal) <= 1.0e-3f * first_beam_value) ||
+			!(largest_difference(first, after_empty) <= 1.0e-3f * first_beam_value))
+			return "The image after a removal is not the one without the removed meshes";
 
 		return "";
 	}
@@ -334,6 +396,7 @@ void Simulator_Gui::draw()
 		{
 			is_scene_change_test_requested = false;
 			run_scene_change_test();
+			run_object_list_test();
 			selection_test_stage = 1;
 		}
 		if (selection_test_stage > 0)
@@ -655,6 +718,132 @@ void Simulator_Gui::run_scene_change_test()
 
 	std::cout << "[SUCCESS::SIMULATOR_GUI::run_scene_change_test] The changes of a material and of a transform and the deletion of a "
 				 "node reach the node, the scene, and the X-ray image"
+			  << std::endl;
+#endif
+}
+
+void Simulator_Gui::run_object_list_test()
+{
+#ifdef XRSIM_HAS_XRAY
+	const auto fail = [](const std::string& reason) {
+		std::cerr << "[ERROR::SIMULATOR_GUI::run_object_list_test] " << reason << std::endl;
+	};
+
+	Core* engine = Core::get_instance();
+	if (!scene || !scene_sync || !xray_view || !engine || !engine->get_node_manager() || !engine->get_selection_manager() ||
+		scene->get_objects().size() < 3)
+	{
+		fail("The scene (at least three objects), the nodes, or the X-ray view are not ready");
+		return;
+	}
+
+	const std::vector<Scene_Object>      original   = scene->get_objects();
+	const std::shared_ptr<Node_Manager>& nodes      = engine->get_node_manager();
+	const std::size_t                    node_count = nodes->get_nodes("MODEL").size(); // the objects and the parts of the tube
+	const auto                           check_step = [&](const std::string& step) {
+		scene_sync->update();
+		xray_view->update_scene();
+
+		// the 3D view: one node for each object, with its name, and no other
+		if (nodes->get_nodes("MODEL").size() != node_count - original.size() + scene->get_objects().size())
+		{
+			fail(step + ": the 3D view has " + std::to_string(nodes->get_nodes("MODEL").size()) + " models");
+			return false;
+		}
+		for (std::size_t i = 0; i < scene->get_objects().size(); ++i)
+		{
+			const Scene_Object&         object = scene->get_objects()[i];
+			const std::shared_ptr<Node> node   = nodes->get_node_by_id(scene_sync->get_node_id(i));
+			if (!node || node->get_name().find(object.name) == std::string::npos ||
+				node->get_position() != glm::vec3{ object.position[0], object.position[1], object.position[2] })
+			{
+				fail(step + ": '" + object.name + "' has not its node");
+				return false;
+			}
+		}
+
+		// the X-ray image: from the same adapter, and the one of a new adapter; the beam is clear where an object was removed
+		if (!xray_view->get_error().empty() || !xray_view->get_is_image_valid() || !xray_view->get_was_updated_in_place())
+		{
+			fail(step + ": the X-ray image was not updated in place: " + xray_view->get_error());
+			return false;
+		}
+		for (const Scene_Object& object : original)
+		{
+			const bool is_in_scene =
+				std::any_of(scene->get_objects().begin(), scene->get_objects().end(), [&object](const Scene_Object& other) {
+					return other.name == object.name;
+				});
+			const double transmission = xray_view->get_transmission_at(object.position);
+			if (is_in_scene != (transmission < 0.5))
+			{
+				fail(step + ": the transmission at '" + object.name + "' is " + std::to_string(transmission));
+				return false;
+			}
+		}
+		const double difference = xray_view->measure_difference_with_new_adapter();
+		std::cout << "[INFO::SIMULATOR_GUI::run_object_list_test] " << step << ": " << scene->get_objects().size()
+				  << " objects, the image differs from the one of a new adapter by " << difference << " of the unattenuated beam"
+				  << std::endl;
+		if (!(difference >= 0.0 && difference < 1.0e-3))
+		{
+			fail(step + ": the image updated in place is not the one of a new adapter");
+			return false;
+		}
+		return true;
+	};
+
+	// one object at a time: the first, a middle one, and the last one, each added again after it (at the end of the list)
+	scene->remove_object(0);
+	if (!check_step("the first object removed"))
+		return;
+	scene->add_object(original[0]);
+	if (!check_step("the first object added again"))
+		return;
+	const Scene_Object middle = scene->get_objects()[1];
+	scene->remove_object(1);
+	if (!check_step("a middle object removed"))
+		return;
+	scene->add_object(middle);
+	if (!check_step("the middle object added again"))
+		return;
+	const Scene_Object last = scene->get_objects().back();
+	engine->get_selection_manager()->set_selected_node_id(scene_sync->get_node_id(scene->get_objects().size() - 1));
+	scene->remove_object(scene->get_objects().size() - 1); // the selected object, whose node leaves the selection too
+	if (!check_step("the last object removed"))
+		return;
+	if (engine->get_selection_manager()->get_selected_node_id() != 0)
+	{
+		fail("The node of a removed object is still selected");
+		return;
+	}
+
+	// two changes in one update: an object removed and another one added (the number of objects stays the same)
+	const Scene_Object other = scene->get_objects().front();
+	scene->remove_object(0);
+	scene->add_object(last);
+	if (!check_step("an object removed and another one added in one update"))
+		return;
+	scene->add_object(other);
+
+	// every object removed: no image, no node, and no error
+	while (!scene->get_objects().empty()) scene->remove_object(0);
+	scene_sync->update();
+	xray_view->update_scene();
+	if (!xray_view->get_error().empty() || xray_view->get_is_image_valid() ||
+		nodes->get_nodes("MODEL").size() != node_count - original.size())
+	{
+		fail("A scene without objects should have no image, no node, and no error: " + xray_view->get_error());
+		return;
+	}
+
+	// the objects as they were, in one update
+	for (const Scene_Object& object : original) scene->add_object(object);
+	if (!check_step("every object removed, and then added again"))
+		return;
+
+	std::cout << "[SUCCESS::SIMULATOR_GUI::run_object_list_test] The objects that are removed and added reach the nodes and the X-ray "
+				 "image in place, and a scene without objects has no image and no error"
 			  << std::endl;
 #endif
 }
@@ -1193,7 +1382,8 @@ void Simulator_Gui::run_xray_self_test()
 		return;
 	}
 
-	error = adapter.add_mesh(make_cube("Water cube", 100.0f, Xray_Material{ "H2O", 1.0 }));
+	std::uint32_t cube_id{ 0 };
+	error = adapter.add_mesh(make_cube("Water cube", 100.0f, Xray_Material{ "H2O", 1.0 }), cube_id);
 	if (!error.empty())
 	{
 		fail("The mesh could not be added: " + error);

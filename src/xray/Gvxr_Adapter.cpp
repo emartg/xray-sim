@@ -9,6 +9,7 @@
 
 #include "xray/Gvxr_Adapter.h"
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
 #include <map>
@@ -251,16 +252,30 @@ namespace
 // Objects of the library, which need an OpenGL context to be created, used, and destroyed
 struct Gvxr_Adapter::Implementation
 {
+	// A mesh of the X-ray scene: its geometry, with its material, and the node that the renderer takes, whose transform is the one of
+	// the mesh. The node points to the geometry, so it is declared after it, to be destroyed first
+	struct Mesh
+	{
+		std::uint32_t                                 id{ 0 };
+		std::unique_ptr<gVirtualXRay::PolygonMesh>    geometry;
+		std::unique_ptr<gVirtualXRay::SceneGraphNode> node;
+	};
+
+	// Returns the mesh with the given identifier, or the end of the meshes if there is none
+	std::vector<Mesh>::iterator find_mesh(std::uint32_t mesh_id)
+	{
+		return std::find_if(meshes.begin(), meshes.end(), [mesh_id](const Mesh& mesh) { return mesh.id == mesh_id; });
+	}
+
 	gVirtualXRay::Context      context; // declared first, so that it is destroyed last; it adopts the context of the Engine's window
 	gVirtualXRay::XRayDetector detector;
 	gVirtualXRay::XRayBeam     beam;
 	gVirtualXRay::XRayRenderer renderer;
-	std::vector<std::unique_ptr<gVirtualXRay::PolygonMesh>> meshes;
-	std::vector<std::unique_ptr<gVirtualXRay::SceneGraphNode>>
-				 nodes; // one per mesh, in the same order: the transform of a mesh is its node's
-	unsigned int width{ 0 }, height{ 0 };
-	bool         is_initialised{ false };
-	Xray_Timings timings;
+	std::vector<Mesh>          meshes;            // in the order in which they were added
+	std::uint32_t              next_mesh_id{ 1 }; // the identifier of the next mesh that is added
+	unsigned int               width{ 0 }, height{ 0 };
+	bool                       is_initialised{ false };
+	Xray_Timings               timings;
 };
 
 // Constructors
@@ -278,7 +293,6 @@ Gvxr_Adapter::~Gvxr_Adapter()
 			double         guard_ms{ 0.0 };   // the time of the release is not reported
 			Gl_State_Guard guard{ guard_ms }; // the release of the renderer changes the state of OpenGL
 			implementation->renderer.release();
-			implementation->nodes.clear(); // the nodes point to the meshes
 			implementation->meshes.clear();
 			implementation->context.release(); // the context is the Engine's: only what the library holds is freed
 			gVirtualXRay::ResourceManager::getInstance().setGraphicsContext(nullptr);
@@ -379,8 +393,9 @@ std::string Gvxr_Adapter::initialise(const Xray_Beam& beam, const Xray_Detector&
 	return "";
 }
 
-std::string Gvxr_Adapter::add_mesh(const Xray_Mesh& mesh)
+std::string Gvxr_Adapter::add_mesh(const Xray_Mesh& mesh, std::uint32_t& mesh_id)
 {
+	mesh_id = 0;
 	if (!implementation->is_initialised)
 	{
 		return "The adapter is not initialised";
@@ -424,9 +439,48 @@ std::string Gvxr_Adapter::add_mesh(const Xray_Mesh& mesh)
 
 		implementation->renderer.addInnerSurface(constant_node);
 		implementation->renderer.needUpdateSurfacePerMaterial();
-		implementation->meshes.push_back(std::move(polygon_mesh));
-		implementation->nodes.push_back(std::move(node));
-		++implementation->timings.mesh_count;
+		mesh_id = implementation->next_mesh_id++;
+		implementation->meshes.push_back({ mesh_id, std::move(polygon_mesh), std::move(node) });
+		implementation->timings.mesh_count = static_cast<unsigned int>(implementation->meshes.size());
+	}
+	catch (...)
+	{
+		mesh_id = 0;
+		return describe_current_exception();
+	}
+
+	return "";
+}
+
+std::string Gvxr_Adapter::remove_mesh(std::uint32_t mesh_id)
+{
+	const auto removed = implementation->find_mesh(mesh_id);
+	if (removed == implementation->meshes.end())
+	{
+		return "There is no mesh " + std::to_string(mesh_id);
+	}
+
+	const Scoped_Timer update_timer{ implementation->timings.update_ms };
+	try
+	{
+		Gl_State_Guard guard{ implementation->timings.guard_ms }; // the buffers of the mesh are deleted
+
+		// the renderer can only forget all its surfaces at once. It only holds pointers to the nodes, so the others are given to it
+		// again at no cost: their geometry stays on the GPU. This comes before the mesh is destroyed, so that it never holds its node
+		implementation->renderer.removeInnerSurfaces();
+		for (const Implementation::Mesh& mesh : implementation->meshes)
+		{
+			const gVirtualXRay::SceneGraphNode* const constant_node = mesh.node.get();
+			if (mesh.id != mesh_id)
+				implementation->renderer.addInnerSurface(constant_node);
+		}
+		implementation->renderer.needUpdateSurfacePerMaterial();
+
+		// the node goes first, because it points to the geometry (erasing the mesh would assign the next one over it, geometry first)
+		removed->node.reset();
+		removed->geometry.reset();
+		implementation->meshes.erase(removed);
+		implementation->timings.mesh_count = static_cast<unsigned int>(implementation->meshes.size());
 	}
 	catch (...)
 	{
@@ -496,11 +550,12 @@ std::string Gvxr_Adapter::update_detector(const Xray_Detector& detector)
 	return "";
 }
 
-std::string Gvxr_Adapter::set_mesh_transform(std::size_t index, const std::array<float, 16>& matrix)
+std::string Gvxr_Adapter::set_mesh_transform(std::uint32_t mesh_id, const std::array<float, 16>& matrix)
 {
-	if (index >= implementation->nodes.size())
+	const auto mesh = implementation->find_mesh(mesh_id);
+	if (mesh == implementation->meshes.end())
 	{
-		return "There is no mesh " + std::to_string(index);
+		return "There is no mesh " + std::to_string(mesh_id);
 	}
 
 	// the library reads 16 numbers of its own type: the array is copied as it is, which needs the same type
@@ -509,7 +564,7 @@ std::string Gvxr_Adapter::set_mesh_transform(std::size_t index, const std::array
 	const Scoped_Timer update_timer{ implementation->timings.update_ms };
 	try
 	{
-		implementation->nodes[index]->setLocalTransformation(gVirtualXRay::MATRIX4{ matrix.data() });
+		mesh->node->setLocalTransformation(gVirtualXRay::MATRIX4{ matrix.data() });
 	}
 	catch (...)
 	{
@@ -519,18 +574,19 @@ std::string Gvxr_Adapter::set_mesh_transform(std::size_t index, const std::array
 	return "";
 }
 
-std::string Gvxr_Adapter::set_mesh_material(std::size_t index, const Xray_Material& material)
+std::string Gvxr_Adapter::set_mesh_material(std::uint32_t mesh_id, const Xray_Material& material)
 {
-	if (index >= implementation->meshes.size())
+	const auto mesh = implementation->find_mesh(mesh_id);
+	if (mesh == implementation->meshes.end())
 	{
-		return "There is no mesh " + std::to_string(index);
+		return "There is no mesh " + std::to_string(mesh_id);
 	}
 
 	const Scoped_Timer update_timer{ implementation->timings.update_ms };
 	try
 	{
-		implementation->meshes[index]->setCompound(material.compound);
-		implementation->meshes[index]->setDensity(material.density * gVirtualXRay::g / gVirtualXRay::cm3);
+		mesh->geometry->setCompound(material.compound);
+		mesh->geometry->setDensity(material.density * gVirtualXRay::g / gVirtualXRay::cm3);
 		implementation->renderer.needUpdateSurfacePerMaterial(); // the renderer groups the meshes by material
 	}
 	catch (...)

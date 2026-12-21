@@ -2,8 +2,9 @@
  * Scene_Test.cpp
  * This file is the test of the scene library: the shapes (closed surfaces with outward triangles and the volume they
  * should have), the table of materials, the default scene with its conversion to X-ray meshes (the units and the
- * transforms), and the changes that the panel makes (a material, a transform, a removal, and the bounding spheres). It needs
- * no OpenGL context. It returns an error code if a check fails, and prints each failure with the format of the Engine's messages.
+ * transforms), the identifiers of the objects, and the changes that the panel makes (a material, a transform, a removal, and the bounding
+ * spheres). It needs no OpenGL context. It returns an error code if a check fails, and prints each failure with the format of the Engine's
+ * messages.
  */
 
 #include <algorithm>
@@ -233,6 +234,37 @@ namespace
 		check(scene.get_revision() == revision, "changes: a refused removal should not raise the revision");
 	}
 
+	// Checks the identifiers of the objects: unique, the same while the scene changes, and never used again
+	void test_object_identifiers()
+	{
+		Scene                              scene = Scene::make_default_scene();
+		const std::array<std::uint64_t, 4> ids{ scene.get_objects()[0].id,
+												scene.get_objects()[1].id,
+												scene.get_objects()[2].id,
+												scene.get_objects()[3].id };
+		check(!std::set<std::uint64_t>(ids.begin(), ids.end()).contains(0), "identifiers: 0 is for an object in no scene");
+		check(std::set<std::uint64_t>(ids.begin(), ids.end()).size() == ids.size(), "identifiers: they should be unique");
+
+		// a removal and the changes of an object keep the identifiers, and the index follows the place of the object
+		const Scene_Object removed = scene.get_objects()[1];
+		scene.remove_object(1);
+		scene.set_object_position(1, { 1.0f, 2.0f, 3.0f });
+		scene.set_object_material(1, 0);
+		check(
+			scene.find_object_index(ids[0]) == std::size_t{ 0 } && scene.find_object_index(ids[2]) == std::size_t{ 1 } &&
+				scene.find_object_index(ids[3]) == std::size_t{ 2 },
+			"identifiers: the other objects should be found at their new places");
+		check(!scene.find_object_index(ids[1]) && !scene.find_object_index(0), "identifiers: a removed object should not be found");
+
+		// the same object added again is a new one, at the end, also when the last one was the one removed
+		const std::uint64_t new_id = scene.add_object(removed);
+		check(
+			std::find(ids.begin(), ids.end(), new_id) == ids.end() && scene.find_object_index(new_id) == std::size_t{ 3 },
+			"identifiers: an object that is added again should get a new identifier, at the end");
+		scene.remove_object(3);
+		check(scene.add_object(removed) > new_id, "identifiers: the identifier of the last object should not be used again");
+	}
+
 	// Checks the changes of the transform of an object (the limits, the refusals, the revision), the transform that the X-ray library
 	// applies to the local meshes (it must give the world meshes), and the bounding spheres that keep the tube outside of the objects
 	void test_scene_transforms()
@@ -279,18 +311,24 @@ namespace
 		scene.set_object_position(1, { 4.0f, -3.0f, 2.0f });
 		scene.set_object_rotation(1, { 20.0f, 30.0f, 40.0f });
 		scene.set_object_scale(1, { 1.5f, 0.5f, 2.0f });
-		const std::vector<Xray_Mesh> local_meshes = scene.make_xray_local_meshes();
 		const std::vector<Xray_Mesh> world_meshes = scene.make_xray_meshes();
-		check(local_meshes.size() == world_meshes.size(), "transform: there should be one local mesh per object");
-		for (std::size_t i = 0; i < local_meshes.size() && i < world_meshes.size(); ++i)
+		check(
+			scene.make_xray_local_mesh(world_meshes.size()).positions.empty(),
+			"transform: an object that does not exist should have no mesh");
+		for (std::size_t i = 0; i < world_meshes.size(); ++i)
 		{
+			const Xray_Mesh local_mesh = scene.make_xray_local_mesh(i);
+			check(
+				local_mesh.positions.size() == world_meshes[i].positions.size() && local_mesh.indices == world_meshes[i].indices &&
+					local_mesh.name == world_meshes[i].name && local_mesh.material.compound == world_meshes[i].material.compound,
+				"transform: the local mesh should be the one of the object");
 			const std::array<float, 16> m = scene.get_xray_transform(i);
 			double                      largest_difference{ 0.0 };
-			for (std::size_t j = 0; j + 2 < local_meshes[i].positions.size(); j += 3)
+			for (std::size_t j = 0; j + 2 < local_mesh.positions.size(); j += 3)
 			{
-				const double x = local_meshes[i].positions[j];
-				const double y = local_meshes[i].positions[j + 1];
-				const double z = local_meshes[i].positions[j + 2];
+				const double x = local_mesh.positions[j];
+				const double y = local_mesh.positions[j + 1];
+				const double z = local_mesh.positions[j + 2];
 				largest_difference =
 					std::max(largest_difference, std::abs(m[0] * x + m[4] * y + m[8] * z + m[12] - world_meshes[i].positions[j]));
 				largest_difference =
@@ -347,6 +385,7 @@ int main()
 	test_materials();
 	test_default_scene();
 	test_scene_changes();
+	test_object_identifiers();
 	test_scene_transforms();
 
 	if (failures != 0)

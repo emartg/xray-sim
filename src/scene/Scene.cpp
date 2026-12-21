@@ -132,10 +132,12 @@ Scene Scene::make_default_scene()
 
 // Public Methods
 // --------------
-void Scene::add_object(Scene_Object object)
+std::uint64_t Scene::add_object(Scene_Object object)
 {
+	object.id = next_object_id++;
 	objects.push_back(std::move(object));
 	++revision;
+	return objects.back().id;
 }
 
 bool Scene::set_object_material(std::size_t object_index, std::size_t material_index)
@@ -200,31 +202,26 @@ bool Scene::set_object_scale(std::size_t object_index, const std::array<float, 3
 	return true;
 }
 
-std::vector<Xray_Mesh> Scene::make_xray_local_meshes() const
+Xray_Mesh Scene::make_xray_local_mesh(std::size_t object_index) const
 {
-	std::vector<Xray_Mesh> meshes;
-	meshes.reserve(objects.size());
+	Xray_Mesh mesh;
+	if (object_index >= objects.size())
+		return mesh;
 
+	const Scene_Object&                object    = objects[object_index];
 	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
-	for (const Scene_Object& object : objects)
+	mesh.name                                    = object.name;
+	mesh.positions.reserve(object.shape.get_vertex_count() * 3);
+	for (std::size_t i = 0; i < object.shape.get_vertex_count(); ++i)
 	{
-		Xray_Mesh mesh;
-		mesh.name = object.name;
-		mesh.positions.reserve(object.shape.get_vertex_count() * 3);
-		for (std::size_t i = 0; i < object.shape.get_vertex_count(); ++i)
-		{
-			const float* vertex = &object.shape.vertices[i * Shape_Data::FLOATS_PER_VERTEX];
-			mesh.positions.insert(
-				mesh.positions.end(),
-				{ vertex[0] * MILLIMETRES_PER_UNIT, vertex[1] * MILLIMETRES_PER_UNIT, vertex[2] * MILLIMETRES_PER_UNIT });
-		}
-		mesh.indices  = object.shape.indices;
-		mesh.material = materials[object.material_index < materials.size() ? object.material_index : 0].xray;
-
-		meshes.push_back(std::move(mesh));
+		const float* vertex = &object.shape.vertices[i * Shape_Data::FLOATS_PER_VERTEX];
+		mesh.positions.insert(
+			mesh.positions.end(),
+			{ vertex[0] * MILLIMETRES_PER_UNIT, vertex[1] * MILLIMETRES_PER_UNIT, vertex[2] * MILLIMETRES_PER_UNIT });
 	}
-
-	return meshes;
+	mesh.indices  = object.shape.indices;
+	mesh.material = materials[object.material_index < materials.size() ? object.material_index : 0].xray;
+	return mesh;
 }
 
 std::array<float, 16> Scene::get_xray_transform(std::size_t object_index) const
@@ -233,6 +230,15 @@ std::array<float, 16> Scene::get_xray_transform(std::size_t object_index) const
 	const glm::mat4       matrix = object_index < objects.size() ? make_xray_model_matrix(objects[object_index]) : glm::mat4{ 1.0f };
 	std::copy_n(glm::value_ptr(matrix), transform.size(), transform.begin());
 	return transform;
+}
+
+std::optional<std::size_t> Scene::find_object_index(std::uint64_t object_id) const
+{
+	const auto object =
+		std::find_if(objects.begin(), objects.end(), [object_id](const Scene_Object& other) { return other.id == object_id; });
+	if (object == objects.end())
+		return std::nullopt;
+	return static_cast<std::size_t>(object - objects.begin());
 }
 
 const Scene_Object* Scene::find_object_around_point(const std::array<float, 3>& point) const
