@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `Mesh_Converter`, in the scene library `XRSim_Scene`: it converts the triangles of a mesh, as a model file gives them, into a mesh for the X-ray library, in millimetres, with the vertices of equal position joined and the empty triangles dropped, and reports the open edges and the enclosed volume, which tell whether the X-ray image of the mesh can be right. It is the first part of loading models: the application does not use it yet. `Mesh_Converter_Test` checks it, also in the Windows jobs of the CI.
+
 ### Changed
 
 - The build instructions say that the `vs2022-msvc-*` and `vs2026-msvc-*` presets each need their own version of Visual Studio, and the message that the configuration gives without it.

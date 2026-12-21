@@ -25,6 +25,17 @@ set_tests_properties(Scene_Test PROPERTIES
 	TIMEOUT 60
 )
 
+# Test of the conversion of a mesh for the X-ray library (joined vertices, open edges, and volume): it needs no OpenGL context either
+add_executable(Mesh_Converter_Test scene/MeshConverterTest.cpp)
+target_link_libraries(Mesh_Converter_Test PRIVATE XRSim::Scene)
+
+add_test(NAME Mesh_Converter_Test COMMAND Mesh_Converter_Test)
+set_tests_properties(Mesh_Converter_Test PROPERTIES
+	LABELS unit
+	FAIL_REGULAR_EXPRESSION "[[]ERROR"
+	TIMEOUT 60
+)
+
 # Test of the setup of the source and the detector (conversion and limits): it needs no OpenGL context either
 add_executable(Xray_Setup_Test scene/XraySetupTest.cpp)
 target_link_libraries(Xray_Setup_Test PRIVATE XRSim::Scene)
