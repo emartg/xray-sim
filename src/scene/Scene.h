@@ -61,6 +61,10 @@ public:
 	static constexpr float MIN_ROTATION{ -180.0f }, MAX_ROTATION{ 180.0f }; // on each axis, in degrees
 	static constexpr float MIN_SCALE{ 0.1f }, MAX_SCALE{ 5.0f };            // on each axis
 
+	// The shortest distance from the source to an object along the beam, in centimetres (see find_object_not_in_front). It only keeps the
+	// projection of the vertices finite, and carries no clinical meaning
+	static constexpr float MIN_DISTANCE_IN_FRONT{ 0.1f };
+
 	// Public Static Methods
 	// ---------------------
 	// Returns the name of a shape type ("Cube", "Sphere", or "Cylinder")
@@ -120,6 +124,13 @@ public:
 		const std::array<float, 3>& up,
 		float                       half_width,
 		float                       half_height) const;
+
+	// Returns the first object that is not wholly in front of a point (the source) along a direction (a unit vector, the one of the
+	// beam), or null if there is none: a part of its bounds is behind the plane through the point that is perpendicular to the direction,
+	// or less than MIN_DISTANCE_IN_FRONT in front of it. The X-ray library projects each vertex along the line through the source, on
+	// both sides of it: an object that is partly behind the source gives a wrong image, and one that is wholly behind it takes its
+	// thickness away from the objects of the same material in front
+	const Scene_Object* find_object_not_in_front(const std::array<float, 3>& point, const std::array<float, 3>& direction) const;
 
 	// Getters
 	const std::vector<Scene_Object>& get_objects() const { return objects; }

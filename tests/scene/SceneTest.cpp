@@ -2,9 +2,9 @@
  * Scene_Test.cpp
  * This file is the test of the scene library: the shapes (closed surfaces with outward triangles and the volume they
  * should have), the table of materials, the default scene with its conversion to X-ray meshes (the units and the
- * transforms), the identifiers of the objects, and the changes that the panel makes (a material, a transform, a removal, and the
- * bounds). It needs no OpenGL context. It returns an error code if a check fails, and prints each failure with the format of the Engine's
- * messages.
+ * transforms), the identifiers of the objects, the changes that the panel makes (a material, a transform, and a removal), and the
+ * bounds, with the objects that are not in front of the source. It needs no OpenGL context. It returns an error code if a check
+ * fails, and prints each failure with the format of the Engine's messages.
  */
 
 #include <algorithm>
@@ -564,6 +564,124 @@ namespace
 			wrong == 0,
 			"plates: " + std::to_string(wrong) + " of " + std::to_string(touching + apart) + " cases differ from the other method");
 	}
+
+	// Checks which objects are wholly in front of the source along the beam
+	void test_objects_in_front()
+	{
+		using Vector = std::array<float, 3>;
+
+		// the default scene from its source, from the other side of it, and from the middle of it
+		const Scene default_scene = Scene::make_default_scene();
+		check(
+			!default_scene.find_object_not_in_front({ 0.0f, 0.0f, -100.0f }, { 0.0f, 0.0f, 1.0f }),
+			"front: the objects of the default scene should be in front of its source");
+		check(
+			default_scene.find_object_not_in_front({ 0.0f, 0.0f, -100.0f }, { 0.0f, 0.0f, -1.0f }) != nullptr,
+			"front: objects wholly behind the source should be found");
+		check(
+			default_scene.find_object_not_in_front({ 0.0f, 12.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }) != nullptr,
+			"front: objects partly behind the source should be found");
+
+		// only the object that is behind is found: a source between the bone cylinder and the iron sphere, looking along +x and along -x
+		const Scene_Object* behind = default_scene.find_object_not_in_front({ 8.0f, 20.0f, 0.0f }, { -1.0f, 0.0f, 0.0f });
+		check(behind && behind->name == "Iron Sphere", "front: the iron sphere should be the only object behind the source");
+
+		// a body of 50 by 180 by 30 cm, standing, and a source 40 cm in front of its centre: with the beam raised by 15 degrees, the feet
+		// are 0.85 cm in front of the source along the beam, and with 17 degrees, 2.4 cm behind it
+		Scene_Object body;
+		body.shape = Shape_Factory::make_cube(36.0f);
+		body.scale = { 50.0f / 36.0f, 180.0f / 36.0f, 30.0f / 36.0f };
+		Scene scene;
+		scene.add_object(body);
+		const auto raise = [](double degrees) {
+			const double radians = degrees * std::numbers::pi / 180.0;
+			return Vector{ 0.0f, static_cast<float>(std::sin(radians)), static_cast<float>(std::cos(radians)) };
+		};
+		check(!scene.find_object_not_in_front({ 0.0f, 0.0f, -40.0f }, raise(15.0)), "front: the body should be accepted at 15 degrees");
+		check(
+			scene.find_object_not_in_front({ 0.0f, 0.0f, -40.0f }, raise(17.0)) != nullptr,
+			"front: the feet of the body should be found at 17 degrees");
+
+		// a sphere of radius 4 cm: the shortest distance, and a direction towards a corner of its box, where only the sphere is close
+		// enough to its surface (the box starts 6.9 cm before the centre)
+		Scene_Object ball;
+		ball.shape = Shape_Factory::make_sphere(4.0f);
+		Scene single;
+		single.add_object(ball);
+		check(
+			!single.find_object_not_in_front({ 0.0f, 0.0f, -4.0f - 1.5f * Scene::MIN_DISTANCE_IN_FRONT }, { 0.0f, 0.0f, 1.0f }),
+			"front: a sphere farther than the shortest distance should be accepted");
+		check(
+			single.find_object_not_in_front({ 0.0f, 0.0f, -4.0f - 0.5f * Scene::MIN_DISTANCE_IN_FRONT }, { 0.0f, 0.0f, 1.0f }) != nullptr,
+			"front: a sphere closer than the shortest distance should be found");
+		const float diagonal = 1.0f / std::sqrt(3.0f);
+		check(
+			!single.find_object_not_in_front({ -5.0f * diagonal, -5.0f * diagonal, -5.0f * diagonal }, { diagonal, diagonal, diagonal }),
+			"front: a sphere should start at its surface, not at the corner of its box");
+
+		// a shape away from its origin: the pyramid goes from its apex at the origin to its base at z = 1
+		Scene_Object far_from_origin;
+		far_from_origin.shape = Shape_Factory::make_pyramid();
+		Scene pyramid;
+		pyramid.add_object(far_from_origin);
+		check(
+			!pyramid.find_object_not_in_front({ 0.0f, 0.0f, -0.2f }, { 0.0f, 0.0f, 1.0f }) &&
+				pyramid.find_object_not_in_front({ 0.0f, 0.0f, 0.8f }, { 0.0f, 0.0f, -1.0f }) != nullptr,
+			"front: an object should be looked for where its geometry is, not at its origin");
+
+		// many turned boxes, cylinders, spheres, and pyramids (away from their origin), compared with their vertices in the X-ray scene: an
+		// object with a vertex that is not in front is always found, and a box is found only then (its vertices are the corners of its
+		// bounds)
+		std::mt19937 generator{ 20261222 };
+		const auto   pick = [&generator](double lower, double upper) {
+			return static_cast<float>(lower + (upper - lower) * (generator() / 4294967295.0));
+		};
+		const std::array<Shape_Data, 4> shapes{ Shape_Factory::make_cube(2.0f),
+												Shape_Factory::make_cylinder(1.0f, 3.0f),
+												Shape_Factory::make_sphere(1.0f),
+												Shape_Factory::make_pyramid() };
+		int                             in_front{ 0 }, not_in_front{ 0 }, missed{ 0 }, wrong_boxes{ 0 };
+		for (int i = 0; i < 4000; ++i)
+		{
+			Scene_Object object;
+			object.shape    = shapes[static_cast<std::size_t>(i) % shapes.size()];
+			object.position = { pick(-6, 6), pick(-6, 6), pick(-6, 6) };
+			object.rotation = { pick(-180, 180), pick(-90, 90), pick(-180, 180) };
+			object.scale    = { pick(0.1, 3), pick(0.1, 3), pick(0.1, 3) };
+			Scene turned;
+			turned.add_object(object);
+
+			const double yaw = pick(-3.1, 3.1), pitch = pick(-1.5, 1.5);
+			const Vector source{ pick(-3, 3), pick(-3, 3), pick(-3, 3) };
+			const Vector direction{ static_cast<float>(std::sin(yaw) * std::cos(pitch)),
+									static_cast<float>(std::sin(pitch)),
+									static_cast<float>(std::cos(yaw) * std::cos(pitch)) };
+
+			double                   start{ 1000.0 }; // the vertex that is the closest to the source along the beam, in centimetres
+			const std::vector<float> positions = turned.make_xray_meshes()[0].positions;
+			for (std::size_t j = 0; j + 2 < positions.size(); j += 3)
+			{
+				double along{ 0.0 };
+				for (std::size_t k = 0; k < 3; ++k)
+					along += (static_cast<double>(positions[j + k]) / Scene::MILLIMETRES_PER_UNIT - source[k]) * direction[k];
+				start = std::min(start, along);
+			}
+			const double margin = start - Scene::MIN_DISTANCE_IN_FRONT;
+			if (std::abs(margin) < 0.001) // almost at the limit
+				continue;
+			const bool is_found = turned.find_object_not_in_front(source, direction) != nullptr;
+			++(margin > 0.0 ? in_front : not_in_front);
+			if (margin < 0.0 && !is_found)
+				++missed;
+			if (margin > 0.0 && is_found && i % 4 == 0)
+				++wrong_boxes;
+		}
+		check(
+			in_front > 300 && not_in_front > 300 && in_front + not_in_front > 3900,
+			"front: there should be many cases of each kind, not " + std::to_string(in_front) + " and " + std::to_string(not_in_front));
+		check(missed == 0, "front: " + std::to_string(missed) + " objects with a vertex that is not in front were not found");
+		check(wrong_boxes == 0, "front: " + std::to_string(wrong_boxes) + " boxes that are in front were found");
+	}
 } // namespace
 
 int main()
@@ -576,6 +694,7 @@ int main()
 	test_scene_transforms();
 	test_object_bounds();
 	test_checks_against_distances();
+	test_objects_in_front();
 
 	if (failures != 0)
 	{

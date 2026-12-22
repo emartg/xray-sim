@@ -63,8 +63,8 @@ public:
 
 	// Takes the changes of the scene (called every frame by draw): the X-ray scene follows the materials and the transforms of the objects
 	// in place, and the meshes of the objects that were added or removed are added or removed in place too. Without objects there is no
-	// image, which is not an error (the X-ray window says it). Does nothing if the scene did not change since the last image. If the source
-	// or the centre of the detector is inside an object (see get_geometry_problem), nothing is computed and the last image stays
+	// image, which is not an error (the X-ray window says it). Does nothing if the scene did not change since the last image. If the
+	// geometry has a problem (see get_geometry_problem), nothing is computed and the last image stays
 	void update_scene();
 
 	// Returns the mean of the image in the block of 3 by 3 pixels at the projection of a point of the scene (in centimetres) on the
@@ -93,8 +93,9 @@ public:
 	// Returns the look of the tube, the detector, and the beam in the 3D view that the user chooses (see Tube_Display_Style)
 	const Tube_Display_Style& get_tube_style() const { return tube_style; }
 
-	// The reason why the last change of the scene or of the setup was not computed (the source or the centre of the detector is inside an
-	// object), or an empty string. The last image stays on the screen while there is a reason
+	// The reason why the last change of the scene or of the setup was not computed (the source is inside an object, an object is not wholly
+	// in front of the source, or the detector passes through an object), or an empty string. The last image stays on the screen while there
+	// is a reason
 	const std::string& get_geometry_problem() const { return geometry_problem; }
 
 	// Returns whether there is an image of the scene that is valid (not after a failure, and not for a scene without objects)
@@ -156,12 +157,13 @@ private:
 	// each object are printed
 	std::string check_current_image(double& water_transmission, double& iron_transmission) const;
 
-	// Returns why the source or the centre of the detector of the setup is inside an object of the scene (they must be outside), or an
-	// empty string if they are not
+	// Returns why the X-ray library cannot give a right image of the scene with the setup, or an empty string if it can: the source and
+	// the whole detector must be outside of the objects, and every object must be in front of the source along the beam
 	std::string find_geometry_problem(const Xray_Setup& setup_to_check) const;
 
 	// Checks the first image of the scene and that the iron sphere attenuates more than the water sphere; then changes the setup (a
-	// lower energy must attenuate more, and another geometry and detector must still give a valid image of the right size) and checks
+	// lower energy must attenuate more, a source with objects behind it must be refused, and another geometry and detector must still
+	// give a valid image of the right size) and checks
 	// the images, checks that the update in place gives the image of a new adapter, and restores the setup. Prints the result with the
 	// format of the Engine
 	void check_image();
