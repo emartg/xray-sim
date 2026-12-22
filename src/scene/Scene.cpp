@@ -357,6 +357,23 @@ const Scene_Object* Scene::find_object_touching_rectangle(
 	return nullptr;
 }
 
+const Scene_Object* Scene::find_object_not_in_front(const std::array<float, 3>& point, const std::array<float, 3>& direction) const
+{
+	const glm::vec3 origin{ point[0], point[1], point[2] };
+	const glm::vec3 axis{ direction[0], direction[1], direction[2] };
+	for (const Scene_Object& object : objects)
+	{
+		// the object is inside both its box and its sphere, so it starts, along the direction, where the last of the two starts
+		const World_Bounds bounds = make_world_bounds(object);
+		float              box_reach{ 0.0f };
+		for (int i = 0; i < 3; ++i) box_reach += bounds.half_size[i] * std::abs(glm::dot(bounds.axes[i], axis));
+		const float start = glm::dot(bounds.centre - origin, axis) - std::min(box_reach, bounds.radius);
+		if (start < MIN_DISTANCE_IN_FRONT)
+			return &object;
+	}
+	return nullptr;
+}
+
 std::vector<Xray_Mesh> Scene::make_xray_meshes() const
 {
 	std::vector<Xray_Mesh> meshes;

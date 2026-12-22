@@ -106,7 +106,7 @@ void Xray_View::apply_setup(bool should_recreate)
 {
 	setup.clamp();
 
-	// the source and the centre of the detector have to be outside of the objects: if not, the last image stays
+	// the source and the detector have to be outside of the objects, and the objects in front of the source: if not, the last image stays
 	const std::string problem = find_geometry_problem(setup);
 	if (problem != geometry_problem && !problem.empty())
 		std::cerr << "[WARNING::XRAY_VIEW::apply_setup] No image is computed: " << problem << std::endl;
@@ -231,7 +231,7 @@ void Xray_View::update_scene()
 	if (!scene || !adapter || (scene->get_revision() == applied_revision && !was_stopped))
 		return;
 
-	// the source and the centre of the detector have to be outside of the objects: if not, the last image stays
+	// the source and the detector have to be outside of the objects, and the objects in front of the source: if not, the last image stays
 	const std::string problem = find_geometry_problem(setup);
 	if (problem != geometry_problem && !problem.empty())
 		std::cerr << "[WARNING::XRAY_VIEW::update_scene] No image is computed: " << problem << std::endl;
@@ -345,10 +345,15 @@ std::string Xray_View::find_geometry_problem(const Xray_Setup& setup_to_check) c
 	if (!scene)
 		return "";
 
-	// the source, and the whole detector plate, which follows the beam
+	// the source, the objects in front of it, and the whole detector plate, which follows the beam
 	const Scene_Object* source_object = scene->find_object_around_point(setup_to_check.source_position);
 	if (source_object)
 		return "the source is inside '" + source_object->name + "'";
+
+	// the library also projects what is behind the source, which spoils the image of what is in front
+	const Scene_Object* behind_object = scene->find_object_not_in_front(setup_to_check.source_position, setup_to_check.get_direction());
+	if (behind_object)
+		return "'" + behind_object->name + "' is not wholly in front of the source";
 
 	const std::array<float, 2> size            = setup_to_check.get_detector_size();
 	const Scene_Object*        detector_object = scene->find_object_touching_rectangle(
@@ -940,6 +945,23 @@ void Xray_View::check_image()
 			"The water sphere does not attenuate more at 40 keV (" + std::to_string(water_at_40_kev) + ") than at 80 keV (" +
 			std::to_string(water) + ")");
 		return;
+	}
+
+	// objects behind the source, which looks along +z: partly (the source above the middle of them) and wholly (the source past all of
+	// them). The setup is refused with the reason, and the last image stays
+	setup                                = original;
+	const std::vector<float> last_pixels = image.pixels;
+	for (const std::array<float, 3>& position : { std::array<float, 3>{ 0.0f, 12.0f, 0.0f }, std::array<float, 3>{ 0.0f, 0.0f, 20.0f } })
+	{
+		setup.source_position = position;
+		apply_setup();
+		std::cout << "[INFO::XRAY_VIEW::check_image] with the source at (" << position[0] << ", " << position[1] << ", " << position[2]
+				  << ") cm: '" << geometry_problem << "'" << std::endl;
+		if (geometry_problem.find("in front of the source") == std::string::npos || !is_image_valid || image.pixels != last_pixels)
+		{
+			fail("The objects behind the source were not refused, or the last image did not stay");
+			return;
+		}
 	}
 
 	// another geometry and another detector: the adapter is resized in place, the image has the new size, and the shadows are where
