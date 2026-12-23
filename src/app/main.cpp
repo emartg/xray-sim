@@ -2,11 +2,14 @@
  * main.cpp
  * This file is the entry point of the simulator. It follows these steps:
  * - It reads the command line (--frames N renders N frames and exits, e.g., for automated smoke tests,
+ *   --model FILE opens a model file in place of the default scene, --model-unit UNIT is the unit of that file (mm, cm, or m),
  *   --view X Y Z TX TY TZ places the camera of the 3D view at the start, at X Y Z looking at TX TY TZ, in centimetres,
+ *   --model-test opens model files that it writes and checks their X-ray images,
  *   --xray-self-test computes the X-ray image of a test object in the first frame and checks it, and
  *   --xray-view-test checks the X-ray image of the scene that is computed in the first frame).
  * - It creates a GLFW_Renderer with the simulator's GUI, and initializes the Core engine.
- * - It creates the default scene of the simulator and fills the Engine's scene from it (camera, light, and shapes).
+ * - It creates the default scene of the simulator, or an empty one for a model, and fills the Engine's scene from it (camera, light,
+ *   and shapes), and then it opens the model.
  * - It runs the main loop of the engine and shuts it down.
  */
 
@@ -14,9 +17,11 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -25,10 +30,52 @@
 
 #include "platform/renderer/GLFW_Renderer.h"
 
+#include "Model_Loader.h"
 #include "Scene_Builder.h"
 #include "Simulator_Gui.h"
 #include "scene/Camera_Pose.h"
 #include "scene/Scene.h"
+
+#ifdef _WIN32
+	#ifndef NOMINMAX
+		#define NOMINMAX
+	#endif
+	#include <windows.h>
+	#include <shellapi.h>
+#endif
+
+// What the command line asks for
+struct Command_Line
+{
+	std::uint64_t              max_frames{ 0 }; // 0: no limit, the simulator runs until the window is closed
+	bool                       xray_self_test{ false };
+	bool                       xray_view_test{ false };
+	bool                       model_test{ false };
+	std::optional<Camera_Pose> start_view;
+	std::string                model_path; // in UTF-8; empty for the default scene
+	std::optional<float>       model_unit; // in millimetres; nothing to take the one of the format of the file
+};
+
+// Returns an argument of the command line in UTF-8, which the Engine takes for the path of a model. On Windows, argv has the encoding of
+// the system, which cannot write every path, so the argument is read again from the command line of the process
+std::string get_argument_in_utf8(int argc, char** argv, int index)
+{
+#ifdef _WIN32
+	int         count{ 0 };
+	wchar_t**   arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+	std::string argument  = argv[index];
+	if (arguments && count == argc)
+	{
+		const std::u8string converted = std::filesystem::path{ arguments[index] }.u8string();
+		argument.assign(converted.begin(), converted.end());
+	}
+	LocalFree(arguments);
+	return argument;
+#else
+	static_cast<void>(argc);
+	return argv[index];
+#endif
+}
 
 // Reads the six values of --view, the position of the camera and the point that it looks at, from the arguments that follow the option.
 // Returns the view, or nothing (after printing the reason) if a value is missing or is not a number, or if the view is not valid
@@ -63,90 +110,115 @@ std::optional<Camera_Pose> parse_view(int argc, char** argv, int option_index)
 	return view;
 }
 
-// Reads the command line. Returns false (after printing the reason) if an argument is not valid.
-// The number of frames is left at 0 (no limit, the simulator runs until the window is closed) unless --frames is given
-bool parse_command_line(
-	int                         argc,
-	char**                      argv,
-	std::uint64_t&              max_frames,
-	bool&                       xray_self_test,
-	bool&                       xray_view_test,
-	std::optional<Camera_Pose>& start_view)
+// Reads the command line. Returns nothing (after printing the reason) if an argument is not valid
+std::optional<Command_Line> parse_command_line(int argc, char** argv)
 {
-	start_view.reset();
-	max_frames     = 0;
-	xray_self_test = false;
-	xray_view_test = false;
+	Command_Line command_line;
 
 	for (int i{ 1 }; i < argc; i++)
 	{ // iterate through the arguments (the first one is the program name)
 		const std::string_view argument{ argv[i] };
-		if (argument == "--xray-self-test" || argument == "--xray-view-test")
-		{ // the tests of the X-ray library and of the X-ray view, which need the X-ray part of the simulator
+		if (argument == "--xray-self-test" || argument == "--xray-view-test" || argument == "--model-test")
+		{ // the tests of the X-ray library, of the X-ray view, and of the model files, which need the X-ray part of the simulator
 #ifdef XRSIM_HAS_XRAY
-			(argument == "--xray-self-test" ? xray_self_test : xray_view_test) = true;
+			command_line.xray_self_test = command_line.xray_self_test || argument == "--xray-self-test";
+			command_line.xray_view_test = command_line.xray_view_test || argument == "--xray-view-test";
+			command_line.model_test     = command_line.model_test || argument == "--model-test";
 			continue;
 #else
 			std::cerr << "[ERROR::MAIN::parse_command_line] This build of the simulator has no X-ray part (" << argument << ")"
 					  << std::endl;
-			return false;
+			return std::nullopt;
 #endif
 		}
 
 		if (argument == "--view")
 		{ // the camera of the 3D view at the start: the six values that follow the option
-			start_view = parse_view(argc, argv, i);
-			if (!start_view)
-				return false;
+			command_line.start_view = parse_view(argc, argv, i);
+			if (!command_line.start_view)
+				return std::nullopt;
 			i += 6;
 			continue;
 		}
 
-		if (argument != "--frames")
-		{ // if the argument is unknown, print an error message and return false
+		if (argument != "--frames" && argument != "--model" && argument != "--model-unit")
+		{ // if the argument is unknown, print an error message and return nothing
 			std::cerr << "[ERROR::MAIN::parse_command_line] Unknown argument: " << argument << std::endl;
-			return false;
+			return std::nullopt;
 		}
 
 		if (i + 1 >= argc)
-		{ // if there is no next argument, print an error message and return false
-			std::cerr << "[ERROR::MAIN::parse_command_line] Missing value for --frames" << std::endl;
-			return false;
+		{ // if there is no next argument, print an error message and return nothing
+			std::cerr << "[ERROR::MAIN::parse_command_line] Missing value for " << argument << std::endl;
+			return std::nullopt;
+		}
+		const std::string_view value{ argv[++i] };
+
+		if (argument == "--model")
+		{ // the file of the model that takes the place of the default scene (an empty path is a missing one)
+			command_line.model_path = get_argument_in_utf8(argc, argv, i);
+			if (command_line.model_path.empty())
+			{
+				std::cerr << "[ERROR::MAIN::parse_command_line] Missing value for --model" << std::endl;
+				return std::nullopt;
+			}
+			continue;
+		}
+
+		if (argument == "--model-unit")
+		{ // the unit of that file
+			command_line.model_unit = Model_Loader::find_unit(value);
+			if (!command_line.model_unit)
+			{ // if the unit is unknown, print an error message and return nothing
+				std::cerr << "[ERROR::MAIN::parse_command_line] Invalid unit of the model: '" << value << "' (expected mm, cm, or m)"
+						  << std::endl;
+				return std::nullopt;
+			}
+			continue;
 		}
 
 		// convert the value to a positive integer (the whole value must be a number)
-		const std::string_view value{ argv[++i] };
-		auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), max_frames);
+		std::uint64_t& max_frames = command_line.max_frames;
+		auto [end, error]         = std::from_chars(value.data(), value.data() + value.size(), max_frames);
 		if (error != std::errc{} || end != value.data() + value.size() || max_frames == 0)
-		{ // if the value is not a positive integer, print an error message and return false
+		{ // if the value is not a positive integer, print an error message and return nothing
 			std::cerr << "[ERROR::MAIN::parse_command_line] Invalid number of frames: '" << value << "' (expected a positive integer)"
 					  << std::endl;
-			return false;
+			return std::nullopt;
 		}
 	}
 
-	return true;
+	if (command_line.model_unit && command_line.model_path.empty())
+	{ // a unit without a file is a mistake
+		std::cerr << "[ERROR::MAIN::parse_command_line] --model-unit needs --model" << std::endl;
+		return std::nullopt;
+	}
+	if (!command_line.model_path.empty() && (command_line.xray_view_test || command_line.model_test))
+	{ // these tests look for the objects of the default scene
+		std::cerr << "[ERROR::MAIN::parse_command_line] --xray-view-test and --model-test need the default scene, without --model"
+				  << std::endl;
+		return std::nullopt;
+	}
+	return command_line;
 }
 
 int main(int argc, char** argv)
 {
-	std::uint64_t              max_frames{ 0 };
-	bool                       xray_self_test{ false };
-	bool                       xray_view_test{ false };
-	std::optional<Camera_Pose> start_view;
-	if (!parse_command_line(argc, argv, max_frames, xray_self_test, xray_view_test, start_view))
+	const std::optional<Command_Line> command_line = parse_command_line(argc, argv);
+	if (!command_line)
 	{ // if the command line is not valid, exit with an error code
 		return -1;
 	}
 
 	Core* engine = Core::get_instance(); // retrieve the singleton instance of the Core class
 
-	// the scene that the simulator shows, drawn by the Engine and imaged by the X-ray library
-	const auto scene = std::make_shared<Scene>(Scene::make_default_scene());
+	// the scene that the simulator shows, drawn by the Engine and imaged by the X-ray library (empty until a model is opened)
+	const std::string& model_path = command_line->model_path;
+	const auto         scene      = std::make_shared<Scene>(model_path.empty() ? Scene::make_default_scene() : Scene{});
 
 	// create a GLFW_Renderer instance with the simulator's GUI, and set it as the renderer for the engine (the renderer owns the GUI)
 	GLFW_Renderer* renderer = new GLFW_Renderer();
-	auto           gui      = std::make_unique<Simulator_Gui>(scene, xray_self_test, xray_view_test);
+	auto gui = std::make_unique<Simulator_Gui>(scene, command_line->xray_self_test, command_line->xray_view_test, command_line->model_test);
 	Simulator_Gui* gui_view = gui.get();
 	renderer->set_gui_layer(std::move(gui));
 	engine->set_renderer(renderer);
@@ -159,10 +231,22 @@ int main(int argc, char** argv)
 
 	// fill the Engine's scene with the camera, the light, and the shapes of the scene
 	// and tell the GUI which node is which object
-	gui_view->set_node_ids(Scene_Builder::build(*scene, engine, start_view));
+	gui_view->set_node_ids(Scene_Builder::build(*scene, engine, command_line->start_view));
 
-	engine->run(max_frames); // run the main loop of the engine (0 means until the window is closed)
-	engine->shutdown();      // clean up resources in the correct order and shut down the engine
+	if (!model_path.empty())
+	{ // open the model, which needs the Engine; if it cannot be opened, say why, shut down the engine, and exit with an error code
+		const std::string error =
+			gui_view->load_model(model_path, command_line->model_unit.value_or(Model_Loader::get_default_unit(model_path)));
+		if (!error.empty())
+		{
+			std::cerr << "[ERROR::MAIN::main] " << error << std::endl;
+			engine->shutdown();
+			return -1;
+		}
+	}
+
+	engine->run(command_line->max_frames); // run the main loop of the engine (0 means until the window is closed)
+	engine->shutdown();                    // clean up resources in the correct order and shut down the engine
 
 	return 0;
 }

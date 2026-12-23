@@ -132,7 +132,8 @@ private:
 	std::string add_object_meshes(Gvxr_Adapter& target, std::size_t object_index);
 
 	// Makes the mesh of a part of an object of the scene for the X-ray library, in millimetres: from the scene for a shape, and from the
-	// node of the Engine for a model. Returns an empty string if it succeeds, or the reason of the failure
+	// node of the Engine for a model. If the surface of a part of a model is open or inside out, its image can be wrong, and a warning says
+	// so. Returns an empty string if it succeeds, or the reason of the failure
 	std::string make_part_mesh(std::size_t object_index, std::size_t part_index, Xray_Mesh& mesh) const;
 
 	// Computes the X-ray image of the scene with the adapter, and measures the time it takes. Sets the error on failure. Without a mesh

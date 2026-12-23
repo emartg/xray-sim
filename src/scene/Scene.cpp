@@ -264,7 +264,9 @@ bool Scene::set_part_material(std::size_t object_index, std::size_t part_index, 
 		material_index >= Scene_Material_Table::get_materials().size())
 		return false;
 
-	objects[object_index].parts[part_index].material_index = material_index;
+	Object_Part& part        = objects[object_index].parts[part_index];
+	part.material_index      = material_index;
+	part.is_material_assumed = false;
 	++revision;
 	return true;
 }
@@ -274,7 +276,11 @@ bool Scene::set_object_material(std::size_t object_index, std::size_t material_i
 	if (object_index >= objects.size() || material_index >= Scene_Material_Table::get_materials().size())
 		return false;
 
-	for (Object_Part& part : objects[object_index].parts) part.material_index = material_index;
+	for (Object_Part& part : objects[object_index].parts)
+	{
+		part.material_index      = material_index;
+		part.is_material_assumed = false;
+	}
 	++revision;
 	return true;
 }

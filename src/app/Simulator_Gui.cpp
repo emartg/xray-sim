@@ -5,6 +5,7 @@
 
 #include "Simulator_Gui.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <optional>
@@ -14,6 +15,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "Model_Loader.h"
 #include "Scene_Builder.h"
 #include "Scene_Sync.h"
 #include "core/Core.h"
@@ -59,9 +61,15 @@ namespace
 } // namespace
 
 #ifdef XRSIM_HAS_XRAY
-	#include <algorithm>
+	#include <chrono>
 	#include <cmath>
+	#include <cstddef>
+	#include <exception>
+	#include <filesystem>
+	#include <fstream>
+	#include <iomanip>
 	#include <iostream>
+	#include <numbers>
 	#include <string>
 	#include <tuple>
 	#include <utility>
@@ -111,6 +119,43 @@ namespace
 			vertices.push_back({ centre + radius * glm::vec3{ values[0], values[1], values[2] }, normal, { values[6], values[7] } });
 		}
 		return std::make_shared<Mesh>(vertices, sphere.indices);
+	}
+
+	// Writes a closed sphere to an OBJ file, as a part with a material: its poles and its seam have one vertex each, so that the triangles
+	// share their edges. The file counts its vertices from 1, and the ones of before are given and updated
+	void write_sphere(std::ostream& file, const std::string& material, const glm::dvec3& centre, double radius, int& vertex_count)
+	{
+		constexpr int RINGS{ 64 }, SEGMENTS{ 128 };
+		const auto    write_vertex = [&](double polar, double azimuth) {
+			const glm::dvec3 direction{ std::sin(polar) * std::cos(azimuth), std::cos(polar), std::sin(polar) * std::sin(azimuth) };
+			const glm::dvec3 vertex = centre + radius * direction;
+			file << "v " << vertex.x << ' ' << vertex.y << ' ' << vertex.z << '\n';
+		};
+		write_vertex(0.0, 0.0);
+		for (int ring = 1; ring < RINGS; ++ring)
+			for (int segment = 0; segment < SEGMENTS; ++segment)
+				write_vertex(std::numbers::pi * ring / RINGS, 2.0 * std::numbers::pi * segment / SEGMENTS);
+		write_vertex(std::numbers::pi, 0.0);
+
+		const int  top        = vertex_count + 1;
+		const int  bottom     = top + (RINGS - 1) * SEGMENTS + 1;
+		const auto get_vertex = [top](int ring, int segment) { // the rings between the poles start at 1
+			return top + 1 + (ring - 1) * SEGMENTS + segment % SEGMENTS;
+		};
+		file << "usemtl " << material << '\n';
+		for (int segment = 0; segment < SEGMENTS; ++segment)
+		{ // the triangles face outwards
+			file << "f " << top << ' ' << get_vertex(1, segment + 1) << ' ' << get_vertex(1, segment) << '\n';
+			for (int ring = 1; ring < RINGS - 1; ++ring)
+			{
+				file << "f " << get_vertex(ring, segment) << ' ' << get_vertex(ring, segment + 1) << ' ' << get_vertex(ring + 1, segment)
+					 << '\n';
+				file << "f " << get_vertex(ring, segment + 1) << ' ' << get_vertex(ring + 1, segment + 1) << ' '
+					 << get_vertex(ring + 1, segment) << '\n';
+			}
+			file << "f " << bottom << ' ' << get_vertex(RINGS - 1, segment) << ' ' << get_vertex(RINGS - 1, segment + 1) << '\n';
+		}
+		vertex_count = bottom;
 	}
 
 	// Captures the values of the OpenGL state that the X-ray library may change, with their names
@@ -383,11 +428,12 @@ namespace
 
 // Constructors
 // ------------
-Simulator_Gui::Simulator_Gui(std::shared_ptr<Scene> scene, bool run_xray_self_test, bool run_xray_view_test) :
+Simulator_Gui::Simulator_Gui(std::shared_ptr<Scene> scene, bool run_xray_self_test, bool run_xray_view_test, bool run_model_test) :
 	scene{ std::move(scene) },
 	scene_sync{ this->scene ? std::make_unique<Scene_Sync>(this->scene) : nullptr },
 	is_xray_self_test_requested{ run_xray_self_test },
-	is_scene_change_test_requested{ run_xray_view_test && this->scene }
+	is_scene_change_test_requested{ run_xray_view_test && this->scene },
+	is_model_file_test_requested{ run_model_test && this->scene }
 {
 #ifdef XRSIM_HAS_XRAY
 	xray_view    = std::make_unique<Xray_View>(this->scene, scene_sync.get(), run_xray_view_test);
@@ -447,6 +493,11 @@ void Simulator_Gui::draw()
 			run_model_test();
 			selection_test_stage = 1;
 		}
+		if (is_model_file_test_requested)
+		{ // once, after the first image, when the X-ray scene has the objects of the default scene
+			is_model_file_test_requested = false;
+			run_model_file_test();
+		}
 		if (selection_test_stage > 0)
 			run_selection_test();
 		if (is_camera_test_requested)
@@ -465,6 +516,11 @@ void Simulator_Gui::set_node_ids(std::vector<std::uint32_t> node_ids)
 {
 	if (scene_sync)
 		scene_sync->set_node_ids(std::move(node_ids));
+}
+
+std::string Simulator_Gui::load_model(const std::string& path, float millimetres_per_unit)
+{
+	return scene_sync ? Model_Loader::load(*scene_sync, path, millimetres_per_unit).error : "There is no scene";
 }
 
 // Private Methods
@@ -554,6 +610,8 @@ void Simulator_Gui::draw_scene_window()
 				materials[*material_index].xray.compound.c_str(),
 				materials[*material_index].xray.density);
 		}
+		if (std::any_of(current.parts.begin(), current.parts.end(), [](const Object_Part& part) { return part.is_material_assumed; }))
+			ImGui::TextWrapped("The file does not say what the model is made of: this material was assumed. Choose one above");
 
 		// the transform of the object: drag fields with a fine step per pixel (1 mm, 0.2 degrees, and 0.005 of scale; Shift drags 10 times
 		// faster, Alt 100 times slower, and a double click or Ctrl+click types a value) that keep every value within the limits of the
@@ -1111,6 +1169,176 @@ void Simulator_Gui::run_model_test()
 	}
 	std::cout << "[SUCCESS::SIMULATOR_GUI::run_model_test] A model with several parts gives the image of the same shapes, and its parts "
 				 "take their materials one by one and move and leave the scene together"
+			  << std::endl;
+#endif
+}
+
+void Simulator_Gui::run_model_file_test()
+{
+#ifdef XRSIM_HAS_XRAY
+	const auto fail = [](const std::string& reason) {
+		std::cerr << "[ERROR::SIMULATOR_GUI::run_model_file_test] " << reason << std::endl;
+	};
+	if (!scene || !scene_sync || !xray_view || !xray_view->get_is_image_valid())
+	{
+		fail("The scene, the nodes, or the first X-ray image are not ready");
+		return;
+	}
+
+	// the files: two spheres of 2 cm of radius, 8 cm apart, in millimetres and more than 3 m away from the origin, and one of them alone,
+	// in centimetres. The name of their folder has letters that are not in ASCII, as the one of a user can have
+	const std::filesystem::path folder = std::filesystem::temp_directory_path() /
+		("xrsim_model_test_" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count())) / u8"mod\u00e8les \u03b1";
+	const auto get_path = [&folder](const char* name) {
+		const std::u8string path = (folder / name).u8string();
+		return std::string{ path.begin(), path.end() };
+	};
+	struct Folder_Remover // whatever the result is
+	{
+		std::filesystem::path path;
+		~Folder_Remover()
+		{
+			std::error_code error;
+			std::filesystem::remove_all(path, error);
+		}
+	};
+	const Folder_Remover remover{ folder.parent_path() };
+	try
+	{
+		std::filesystem::create_directories(folder);
+		for (const bool has_both : { true, false })
+		{
+			std::ofstream file{ folder / (has_both ? "two_spheres.obj" : "one_sphere.obj") };
+			file << std::setprecision(9) << "mtllib spheres.mtl\n";
+			int vertex_count{ 0 };
+			if (has_both)
+			{
+				write_sphere(file, "Left", { 2960.0, -2000.0, 1000.0 }, 20.0, vertex_count);
+				write_sphere(file, "Right", { 3040.0, -2000.0, 1000.0 }, 20.0, vertex_count);
+			}
+			else
+				write_sphere(file, "Left", { 296.0, -200.0, 100.0 }, 2.0, vertex_count);
+			if (!file.flush())
+			{
+				fail("The files of the test cannot be written");
+				return;
+			}
+		}
+		std::ofstream{ folder / "spheres.mtl" } << "newmtl Left\nKd 1 0 0\nnewmtl Right\nKd 0 1 0\n";
+	}
+	catch (const std::exception& exception)
+	{
+		fail(std::string{ "The files of the test cannot be written: " } + exception.what());
+		return;
+	}
+
+	const std::vector<Scene_Object> original  = scene->get_objects();
+	const std::size_t               aluminium = Scene_Material_Table::find("Aluminium");
+	const auto                      update    = [this]() {
+		scene_sync->update();
+		xray_view->update_scene();
+	};
+
+	// the check: behind the centre of each sphere, 4 cm of its material, and nothing between them. The centre of the model is given
+	const auto is_right = [this](const glm::vec3& centre, double left_attenuation, double right_attenuation) {
+		const double left   = xray_view->get_transmission_at({ centre.x - 4.0f, centre.y, centre.z });
+		const double middle = xray_view->get_transmission_at({ centre.x, centre.y, centre.z });
+		const double right  = xray_view->get_transmission_at({ centre.x + 4.0f, centre.y, centre.z });
+		const double left_expected{ std::exp(-left_attenuation * 4.0) }, right_expected{ std::exp(-right_attenuation * 4.0) };
+		std::cout << "[INFO::SIMULATOR_GUI::run_model_file_test] transmission " << left << " (expected " << left_expected << "), " << middle
+				  << " (expected 1), and " << right << " (expected " << right_expected << ")" << std::endl;
+		return xray_view->get_is_image_valid() && xray_view->get_error().empty() && middle > 0.999 &&
+			std::abs(left - left_expected) <= 0.02 * left_expected && std::abs(right - right_expected) <= 0.02 * right_expected;
+	};
+
+	// the units: the ones of the option --model-unit, and the one of each format
+	if (Model_Loader::find_unit("mm") != 1.0f || Model_Loader::find_unit("cm") != 10.0f || Model_Loader::find_unit("m") != 1000.0f ||
+		Model_Loader::find_unit("km") || Model_Loader::get_default_unit("folder.obj/model.GLB") != 1000.0f ||
+		Model_Loader::get_default_unit("model.gltf") != 1000.0f || Model_Loader::get_default_unit("model.stl") != 1.0f ||
+		Model_Loader::get_default_unit("model") != 1.0f)
+	{
+		fail("A unit of the model files is not right");
+		return;
+	}
+
+	// a file that does not exist leaves the scene as it was
+	const std::uint64_t revision = scene->get_revision();
+	if (load_model(get_path("missing.obj"), 1.0f).empty() || scene->get_revision() != revision)
+	{
+		fail("A file that does not exist was opened, or the scene changed");
+		return;
+	}
+
+	// the two spheres, first of water
+	while (!scene->get_objects().empty()) scene->remove_object(0);
+	std::string error = load_model(get_path("two_spheres.obj"), 1.0f);
+	update();
+	if (!error.empty() || scene->get_objects().size() != 1)
+	{
+		fail("The file with two spheres was not opened: " + error);
+		return;
+	}
+	const std::vector<Object_Part> parts = scene->get_objects()[0].parts;
+	const std::shared_ptr<Node>    node  = scene_sync->get_node(0);
+	if (parts.size() != 2 || parts[0].name != "Left" || parts[1].name != "Right" || !node ||
+		!Model_Geometry::convert_part(*node, 0, 1.0).report.is_closed() || !Model_Geometry::convert_part(*node, 1, 1.0).report.is_closed())
+	{
+		fail("The model does not have the two closed parts of the file, with their names");
+		return;
+	}
+	if (!parts[0].is_material_assumed || !parts[1].is_material_assumed)
+	{
+		fail("The materials of the parts are not marked as assumed");
+		return;
+	}
+	if (!is_right({ 0.0f, 0.0f, 0.0f }, WATER_ATTENUATION, WATER_ATTENUATION))
+	{
+		fail("The image of the file is not the one of two spheres of water");
+		return;
+	}
+
+	// a material of one part, and a move of the model
+	scene->set_part_material(0, 1, aluminium);
+	scene->set_object_position(0, { 2.0f, 3.0f, -1.0f });
+	update();
+	if (!is_right({ 2.0f, 3.0f, -1.0f }, WATER_ATTENUATION, ALUMINIUM_ATTENUATION))
+	{
+		fail("The image does not follow the material of a part and the position of the model");
+		return;
+	}
+
+	// the deletion, and the same check with a file that lacks a sphere, which must notice it. Its centre is the one of the sphere, so it is
+	// put where the left one was
+	scene->remove_object(0);
+	update();
+	const bool is_deleted = scene->get_objects().empty() && !xray_view->get_is_image_valid() && xray_view->get_error().empty();
+	error                 = load_model(get_path("one_sphere.obj"), 10.0f);
+	if (!is_deleted || !error.empty())
+	{
+		fail("The model was not deleted, or the file with one sphere was not opened: " + error);
+		return;
+	}
+	scene->set_object_position(0, { -4.0f, 0.0f, 0.0f });
+	update();
+	const bool is_left_right = std::abs(xray_view->get_transmission_at({ -4.0f, 0.0f, 0.0f }) - std::exp(-WATER_ATTENUATION * 4.0)) < 0.01;
+	if (!is_left_right || is_right({ 0.0f, 0.0f, 0.0f }, WATER_ATTENUATION, WATER_ATTENUATION))
+	{
+		fail("The check of the image does not notice that a sphere is missing");
+		return;
+	}
+
+	scene->remove_object(0);
+	for (const Scene_Object& object : original) scene->add_object(object);
+	update();
+	const double difference = xray_view->get_is_image_valid() ? xray_view->measure_difference_with_new_adapter() : -1.0;
+	if (!(difference >= 0.0 && difference < 1.0e-3) || scene->get_objects().size() != original.size())
+	{
+		fail(
+			"The objects of the scene were not put back: the image differs from the one of a new adapter by " + std::to_string(difference));
+		return;
+	}
+	std::cout << "[SUCCESS::SIMULATOR_GUI::run_model_file_test] A model file is opened with its parts, its X-ray image is right and "
+				 "follows the changes, and a missing part is noticed"
 			  << std::endl;
 #endif
 }

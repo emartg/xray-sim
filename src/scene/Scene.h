@@ -40,8 +40,9 @@ struct Object_Bounds
 // A part of an object, with a material of its own. A shape is one part, and a model has one for each of the meshes that its file gives
 struct Object_Part
 {
-	std::string name;                // in the file (empty for a shape)
-	std::size_t material_index{ 0 }; // in Scene_Material_Table
+	std::string name;                         // in the file (empty for a shape)
+	std::size_t material_index{ 0 };          // in Scene_Material_Table
+	bool        is_material_assumed{ false }; // nobody chose the material: the file does not say it. A change of the material clears it
 };
 
 // An object of the scene: a shape, with its geometry, or a model, whose geometry stays in its file: the scene keeps no copy of it, which

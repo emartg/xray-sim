@@ -227,9 +227,19 @@ std::string Xray_View::make_part_mesh(std::size_t object_index, std::size_t part
 	if (!node)
 		return "The model has no node";
 	Mesh_Conversion conversion = Model_Geometry::convert_part(*node, part_index, object.millimetres_per_unit);
-	mesh                       = std::move(conversion.mesh);
-	mesh.name                  = object.name + ": " + part.name;
-	mesh.material              = Scene_Material_Table::get_materials()[part.material_index].xray;
+	if (conversion.error.empty() && (!conversion.report.is_closed() || conversion.report.volume < 0.0))
+	{ // the part is shown all the same
+		std::cerr << "[WARNING::XRAY_VIEW::make_part_mesh] The X-ray image of the part " << part_index + 1 << " of '" << object.name
+				  << "' ('" << part.name << "') can be wrong: its surface is ";
+		if (conversion.report.is_closed())
+			std::cerr << "inside out";
+		else
+			std::cerr << "not closed (" << conversion.report.open_edge_count << " open edges)";
+		std::cerr << std::endl;
+	}
+	mesh          = std::move(conversion.mesh);
+	mesh.name     = object.name + ": " + part.name;
+	mesh.material = Scene_Material_Table::get_materials()[part.material_index].xray;
 	return conversion.error;
 }
 
