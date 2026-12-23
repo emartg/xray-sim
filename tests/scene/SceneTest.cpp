@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -17,6 +18,7 @@
 #include <numbers>
 #include <random>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -608,6 +610,60 @@ namespace
 		check(wrong_boxes == 0, "front: " + std::to_string(wrong_boxes) + " boxes that are in front were found");
 	}
 
+	// Checks the bounds of a geometry with several parts, against the ones of the same vertices in one part, and the positions that a file
+	// should not have
+	void test_bounds_of_parts()
+	{
+		// two boxes away from the origin, with five floats for each vertex, of which the last two do not count
+		std::vector<float> first, second, both;
+		for (int i = 0; i < 8; ++i)
+		{
+			const float x = (i & 1) != 0 ? 1.0f : 0.0f, y = (i & 2) != 0 ? 1.0f : 0.0f, z = (i & 4) != 0 ? 1.0f : 0.0f;
+			first.insert(first.end(), { 10.0f + x, 20.0f + y, 30.0f + z, 999.0f, -999.0f });
+			second.insert(second.end(), { 14.0f + 2.0f * x, 20.0f - y, 31.0f + 3.0f * z, 999.0f, -999.0f });
+		}
+		both = first;
+		both.insert(both.end(), second.begin(), second.end());
+
+		const std::vector<std::span<const float>> two_parts{ first, second };
+		const std::vector<std::span<const float>> one_part{ both };
+		const Object_Bounds                       bounds = Scene::compute_bounds(two_parts, 5);
+		check(
+			bounds.centre == std::array<float, 3>{ 13.0f, 20.0f, 32.0f } && bounds.half_size == std::array<float, 3>{ 3.0f, 1.0f, 2.0f },
+			"bounds of parts: the box should hold both parts");
+		check(
+			std::abs(bounds.radius - std::sqrt(14.0f)) < 1.0e-5f,
+			"bounds of parts: the sphere should reach the farthest vertex, not " + std::to_string(bounds.radius));
+		const Object_Bounds same = Scene::compute_bounds(one_part, 5);
+		check(
+			same.centre == bounds.centre && same.half_size == bounds.half_size && same.radius == bounds.radius,
+			"bounds of parts: they should not depend on how the vertices are divided");
+
+		// without vertices, or with a position that is not a finite number, wherever it is, the bounds are not valid for a model
+		const auto is_refused = [](const std::vector<std::span<const float>>& parts, std::size_t floats_per_vertex) {
+			Scene_Object model;
+			model.type   = Shape_Type::MODEL;
+			model.bounds = Scene::compute_bounds(parts, floats_per_vertex);
+			return Scene{}.add_object(model) == 0;
+		};
+		check(!is_refused(two_parts, 5), "bounds of parts: valid ones should be accepted");
+		check(is_refused({}, 5) && is_refused({ std::span<const float>{} }, 5), "bounds of parts: no vertices should be refused");
+		check(
+			is_refused(two_parts, 2) && is_refused(two_parts, 0),
+			"bounds of parts: vertices of less than three floats should be refused");
+		for (const float value : { std::nanf(""), std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity() })
+			for (const std::size_t place : { std::size_t{ 0 }, std::size_t{ 6 }, second.size() - 3 })
+			{
+				std::vector<float> wrong = second;
+				wrong[place]             = value;
+				check(
+					is_refused({ first, wrong }, 5) && is_refused({ wrong, first }, 5),
+					"bounds of parts: a position with " + std::to_string(value) + " should be refused");
+			}
+		second[3] = std::nanf("");
+		check(!is_refused({ first, second }, 5), "bounds of parts: a value that is not of a position should not count");
+	}
+
 	// A cube of 6 cm, as a model file gives it: in a unit of the given length, and with its centre away from the origin of the file
 	struct Model_Cube
 	{
@@ -763,6 +819,22 @@ namespace
 		check(scene.get_revision() > revision, "model: a new material of a part should raise the revision");
 		revision = scene.get_revision();
 		check(!scene.set_part_material(0, 2, iron), "model: the material of a part that does not exist should be refused");
+		check(!Scene::get_common_material(scene.get_objects()[0]), "model: two parts of different materials should have none in common");
+
+		// one material for all the parts
+		revision = scene.get_revision();
+		check(
+			!scene.set_object_material(1, iron) && !scene.set_object_material(0, Scene_Material_Table::get_materials().size()) &&
+				scene.get_revision() == revision,
+			"model: a material for an object or of a table row that does not exist should be refused");
+		const std::size_t aluminium = Scene_Material_Table::find("Aluminium");
+		check(
+			scene.set_object_material(0, aluminium) && scene.get_objects()[0].parts[0].material_index == aluminium &&
+				Scene::get_common_material(scene.get_objects()[0]) == aluminium && scene.get_revision() > revision,
+			"model: every part should take the material of the object");
+		scene.set_part_material(0, 0, 0);
+		scene.set_part_material(0, 1, iron);
+		revision = scene.get_revision();
 
 		// what cannot be shown right is refused, and changes nothing
 		const auto is_refused = [&scene, &model](const auto& change) {
@@ -813,6 +885,7 @@ int main()
 	test_object_bounds();
 	test_points_in_boxes();
 	test_objects_in_front();
+	test_bounds_of_parts();
 	test_loaded_objects();
 
 	if (failures != 0)

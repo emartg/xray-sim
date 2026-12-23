@@ -28,6 +28,9 @@
 
 namespace
 {
+	// What the Scene window shows in place of a material for an object whose parts have different ones
+	constexpr const char* SEVERAL_MATERIALS{ "Several" };
+
 	// Returns the Engine's camera, or null if the Engine or its scene are not ready
 	std::shared_ptr<Camera> get_engine_camera()
 	{
@@ -60,20 +63,55 @@ namespace
 	#include <cmath>
 	#include <iostream>
 	#include <string>
+	#include <tuple>
 	#include <utility>
 	#include <vector>
 
 	#include <glad/glad.h>
 	#include <imgui_internal.h>
 
+	#include "Model_Geometry.h"
 	#include "Tube_Display.h"
 	#include "Xray_View.h"
+	#include "core/model/Model.h"
+	#include "core/model/mesh/Mesh.h"
+	#include "scene/Shape_Factory.h"
 	#include "xray/Gvxr_Adapter.h"
 
 namespace
 {
 	// Transmission of the beam through 10 cm of water at 80 keV: exp(-0.1837 cm2/g * 1 g/cm3 * 10 cm)
 	const double EXPECTED_TRANSMISSION{ 0.1593 };
+
+	// Linear attenuation coefficients at 80 keV, in 1/cm: the mass attenuation coefficients of NIST times the densities of the table
+	const double WATER_ATTENUATION{ 0.1837 * 1.0 };
+	const double ALUMINIUM_ATTENUATION{ 0.2018 * 2.699 };
+
+	// A node with the meshes that it is given, as a loaded model has them (the Engine only makes such a node from a file)
+	class Generated_Model : public Model
+	{
+	public:
+		Generated_Model(const std::string& name, std::vector<std::shared_ptr<Mesh>> parts) : Model{ name, Node_Type::SHAPE_MODEL }
+		{
+			meshes = std::move(parts);
+		}
+	};
+
+	// Makes the mesh of a sphere in the Engine, with its centre and its radius in the unit of a file. Its triangles are small, because the
+	// X-ray library is less exact with big ones
+	std::shared_ptr<Mesh> make_sphere_mesh(const glm::vec3& centre, float radius)
+	{
+		const Shape_Data    sphere = Shape_Factory::make_sphere(1.0f, 128, 64);
+		std::vector<Vertex> vertices;
+		vertices.reserve(sphere.get_vertex_count());
+		for (std::size_t i = 0; i < sphere.get_vertex_count(); ++i)
+		{
+			const float*    values = &sphere.vertices[i * Shape_Data::FLOATS_PER_VERTEX];
+			const glm::vec3 normal{ values[3], values[4], values[5] };
+			vertices.push_back({ centre + radius * glm::vec3{ values[0], values[1], values[2] }, normal, { values[6], values[7] } });
+		}
+		return std::make_shared<Mesh>(vertices, sphere.indices);
+	}
 
 	// Captures the values of the OpenGL state that the X-ray library may change, with their names
 	std::vector<std::pair<std::string, GLint>> capture_gl_state()
@@ -352,7 +390,7 @@ Simulator_Gui::Simulator_Gui(std::shared_ptr<Scene> scene, bool run_xray_self_te
 	is_scene_change_test_requested{ run_xray_view_test && this->scene }
 {
 #ifdef XRSIM_HAS_XRAY
-	xray_view    = std::make_unique<Xray_View>(this->scene, run_xray_view_test);
+	xray_view    = std::make_unique<Xray_View>(this->scene, scene_sync.get(), run_xray_view_test);
 	tube_display = std::make_unique<Tube_Display>();
 #else
 	static_cast<void>(run_xray_view_test);
@@ -406,6 +444,7 @@ void Simulator_Gui::draw()
 			is_scene_change_test_requested = false;
 			run_scene_change_test();
 			run_object_list_test();
+			run_model_test();
 			selection_test_stage = 1;
 		}
 		if (selection_test_stage > 0)
@@ -444,8 +483,8 @@ void Simulator_Gui::draw_scene_window()
 	ImGui::SetNextWindowSize(ImVec2{ 520.0f, 380.0f }, ImGuiCond_FirstUseEver);
 	ImGui::Begin("Scene");
 
-	// the objects of the scene: the name, the shape, the material, and the position in centimetres; the row of the selected object has a
-	// colour
+	// the objects of the scene: the name, the shape, the material (or that its parts have several), and the position in centimetres; the
+	// row of the selected object has a colour
 	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
 	if (ImGui::BeginTable("Objects", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders))
 	{
@@ -467,14 +506,15 @@ void Simulator_Gui::draw_scene_window()
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(Scene::get_shape_type_name(object.type));
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(materials[object.parts.front().material_index].name.c_str());
+			const std::optional<std::size_t> material_index = Scene::get_common_material(object);
+			ImGui::TextUnformatted(material_index ? materials[*material_index].name.c_str() : SEVERAL_MATERIALS);
 			ImGui::TableNextColumn();
 			ImGui::Text("%.1f, %.1f, %.1f", object.position[0], object.position[1], object.position[2]);
 		}
 		ImGui::EndTable();
 	}
 
-	// the selected object: its data, and the combo of its material (a click on an object of the 3D view selects it)
+	// the selected object: its data, and the combo of the material of its parts (a click on an object of the 3D view selects it)
 	ImGui::Separator();
 	if (!selected)
 	{
@@ -485,17 +525,20 @@ void Simulator_Gui::draw_scene_window()
 		const Scene_Object& object = scene->get_objects()[*selected];
 		ImGui::TextWrapped("Selected: %s (%s)", object.name.c_str(), Scene::get_shape_type_name(object.type));
 
-		std::size_t material_index = object.parts.front().material_index;
-		if (ImGui::BeginCombo("Material", materials[material_index].name.c_str()))
+		if (object.parts.size() > 1)
+			ImGui::TextWrapped("%zu parts, which take the same material here", object.parts.size());
+
+		std::optional<std::size_t> material_index = Scene::get_common_material(object);
+		if (ImGui::BeginCombo("Material", material_index ? materials[*material_index].name.c_str() : SEVERAL_MATERIALS))
 		{
 			for (std::size_t i = 0; i < materials.size(); ++i)
 			{
-				if (ImGui::Selectable(materials[i].name.c_str(), i == material_index))
+				if (ImGui::Selectable(materials[i].name.c_str(), material_index == i))
 				{
-					scene->set_part_material(*selected, 0, i); // the node and the X-ray image follow: see Scene_Sync and Xray_View
+					scene->set_object_material(*selected, i); // the node and the X-ray image follow: see Scene_Sync and Xray_View
 					scene_sync->update();
 				}
-				if (i == material_index)
+				if (material_index == i)
 					ImGui::SetItemDefaultFocus();
 			}
 			ImGui::EndCombo();
@@ -503,11 +546,14 @@ void Simulator_Gui::draw_scene_window()
 
 		// the object may have changed (the combo): it is read again
 		const Scene_Object& current = scene->get_objects()[*selected];
-		material_index              = current.parts.front().material_index;
-		ImGui::TextWrapped(
-			"X-ray material: %s, %.3g g/cm3",
-			materials[material_index].xray.compound.c_str(),
-			materials[material_index].xray.density);
+		material_index              = Scene::get_common_material(current);
+		if (material_index)
+		{
+			ImGui::TextWrapped(
+				"X-ray material: %s, %.3g g/cm3",
+				materials[*material_index].xray.compound.c_str(),
+				materials[*material_index].xray.density);
+		}
 
 		// the transform of the object: drag fields with a fine step per pixel (1 mm, 0.2 degrees, and 0.005 of scale; Shift drags 10 times
 		// faster, Alt 100 times slower, and a double click or Ctrl+click types a value) that keep every value within the limits of the
@@ -853,6 +899,218 @@ void Simulator_Gui::run_object_list_test()
 
 	std::cout << "[SUCCESS::SIMULATOR_GUI::run_object_list_test] The objects that are removed and added reach the nodes and the X-ray "
 				 "image in place, and a scene without objects has no image and no error"
+			  << std::endl;
+#endif
+}
+
+void Simulator_Gui::run_model_test()
+{
+#ifdef XRSIM_HAS_XRAY
+	const auto fail = [](const std::string& reason) {
+		std::cerr << "[ERROR::SIMULATOR_GUI::run_model_test] " << reason << std::endl;
+	};
+
+	Core* engine = Core::get_instance();
+	if (!scene || !scene_sync || !xray_view || !engine || !engine->get_node_manager() || !engine->get_selection_manager())
+	{
+		fail("The scene, the nodes, or the X-ray view are not ready");
+		return;
+	}
+
+	const std::vector<Scene_Object>      original        = scene->get_objects();
+	const std::shared_ptr<Node_Manager>& nodes           = engine->get_node_manager();
+	const std::size_t                    other_nodes     = nodes->get_nodes("MODEL").size() - original.size(); // the parts of the tube
+	const std::size_t                    water           = Scene_Material_Table::find("Water");
+	const std::size_t                    aluminium       = Scene_Material_Table::find("Aluminium");
+	const double                         water_expected  = std::exp(-WATER_ATTENUATION * 4.0); // through 4 cm
+	const double                         metal_expected  = std::exp(-ALUMINIUM_ATTENUATION * 4.0);
+	const double                         metal_when_half = std::exp(-ALUMINIUM_ATTENUATION * 2.0);
+
+	const auto update = [this]() {
+		scene_sync->update();
+		xray_view->update_scene();
+	};
+	const auto is_near = [this](const std::array<float, 3>& point, double expected, double tolerance = 0.02) {
+		return std::abs(xray_view->get_transmission_at(point) - expected) <= tolerance * expected;
+	};
+	const auto is_clear = [this](const std::array<float, 3>& point) {
+		return xray_view->get_transmission_at(point) > 0.999;
+	};
+
+	// the reference: two spheres of 2 cm of radius, 8 cm apart, one of water and one of aluminium, as shapes of the scene
+	while (!scene->get_objects().empty()) scene->remove_object(0);
+	const std::array<float, 3> left{ -4.0f, 0.0f, 0.0f };
+	const std::array<float, 3> right{ 4.0f, 0.0f, 0.0f };
+	for (const auto& [name, position, material] : { std::tuple{ "Left", left, water }, std::tuple{ "Right", right, aluminium } })
+	{
+		Scene_Object sphere;
+		sphere.name     = name;
+		sphere.type     = Shape_Type::SPHERE;
+		sphere.shape    = Shape_Factory::make_sphere(2.0f, 128, 64);
+		sphere.position = position;
+		sphere.parts    = { Object_Part{ "", material } };
+		scene->add_object(sphere);
+	}
+	update();
+	if (!xray_view->get_is_image_valid() || !xray_view->get_geometry_problem().empty())
+	{
+		fail("The image of the reference spheres is not valid");
+		return;
+	}
+	const Xray_Image reference = xray_view->get_image();
+	while (!scene->get_objects().empty()) scene->remove_object(0);
+	update();
+
+	// the same two spheres as a model of a file in metres, whose origin is more than 3 m away, with a third mesh between them that is not
+	// made of whole triangles, as a file with lines gives it
+	const glm::vec3 centre{ 3.0f, -2.0f, 1.0f };
+	const Vertex    corner{ centre, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f } };
+	const auto      node = std::make_shared<Generated_Model>(
+		"Generated model",
+		std::vector<std::shared_ptr<Mesh>>{ make_sphere_mesh(centre - glm::vec3{ 0.04f, 0.0f, 0.0f }, 0.02f),
+											make_sphere_mesh(centre + glm::vec3{ 0.04f, 0.0f, 0.0f }, 0.02f),
+											std::make_shared<Mesh>(std::vector<Vertex>(4, corner), std::vector<GLuint>{ 0, 1, 2, 3 }) });
+	Scene_Object model;
+	model.name                 = "Two Spheres";
+	model.type                 = Shape_Type::MODEL;
+	model.file_path            = "generated";
+	model.millimetres_per_unit = 1000.0f;
+	model.bounds               = Model_Geometry::compute_bounds(*node);
+	model.parts                = { { "Left", water }, { "Right", aluminium }, { "Lines", water } };
+
+	Scene_Object two_parts = model;
+	two_parts.parts.pop_back();
+	Scene_Object without_unit         = model;
+	without_unit.millimetres_per_unit = 0.0f;
+	if (scene_sync->add_model(two_parts, node) != 0 || scene_sync->add_model(without_unit, node) != 0 ||
+		scene_sync->add_model(model, nullptr) != 0 || !scene->get_objects().empty())
+	{
+		fail("A model with fewer parts than its node, without a unit, or without a node was accepted");
+		return;
+	}
+	if (scene_sync->add_model(model, node) == 0)
+	{
+		fail("The model was refused");
+		return;
+	}
+	update();
+	if (!xray_view->get_error().empty() || !xray_view->get_is_image_valid() || !xray_view->get_was_updated_in_place() ||
+		nodes->get_nodes("MODEL").size() != other_nodes + 1 || scene_sync->get_node(0) != node)
+	{
+		fail("The model has no node or no image, or its image was not updated in place: " + xray_view->get_error());
+		return;
+	}
+
+	const Xray_Image& image = xray_view->get_image();
+	if (image.pixels.size() != reference.pixels.size())
+	{
+		fail("The image of the model has another size than the one of the shapes");
+		return;
+	}
+	float largest_difference{ 0.0f };
+	for (std::size_t i = 0; i < image.pixels.size(); ++i)
+		largest_difference = std::max(largest_difference, std::abs(image.pixels[i] - reference.pixels[i]));
+	largest_difference /= reference.beam_value;
+	std::cout << "[INFO::SIMULATOR_GUI::run_model_test] transmission behind the parts of the model: "
+			  << xray_view->get_transmission_at(left) << " (water, expected " << water_expected << ") and "
+			  << xray_view->get_transmission_at(right) << " (aluminium, expected " << metal_expected
+			  << "); the image differs from the one of the shapes by " << largest_difference << " of the unattenuated beam" << std::endl;
+	if (!is_near(left, water_expected) || !is_near(right, metal_expected) || !is_clear({ 0.0f, 0.0f, 0.0f }) ||
+		!(largest_difference <= 1.0e-2f))
+	{
+		fail("The image of the model is not the one of its two spheres");
+		return;
+	}
+
+	// a material of one part, and then of all of them: the image and the colours of the meshes follow
+	const std::vector<Scene_Material>& materials   = Scene_Material_Table::get_materials();
+	const auto                         has_colours = [&](std::size_t first, std::size_t second) {
+		return Scene_Builder::get_node_colour(*engine, *node, 0) == materials[first].albedo &&
+			Scene_Builder::get_node_colour(*engine, *node, 1) == materials[second].albedo;
+	};
+	const bool has_first_colours = has_colours(water, aluminium);
+	scene->set_part_material(0, 1, water);
+	update();
+	if (!has_first_colours || !has_colours(water, water) || !is_near(left, water_expected) || !is_near(right, water_expected))
+	{
+		fail("The second part did not take its new material alone");
+		return;
+	}
+	scene->set_part_material(0, 0, aluminium);
+	update();
+	if (!has_colours(aluminium, water) || !is_near(left, metal_expected) || !is_near(right, water_expected))
+	{
+		fail("The first part did not take its new material alone");
+		return;
+	}
+	scene->set_object_material(0, aluminium);
+	update();
+	if (!has_colours(aluminium, aluminium) || !is_near(left, metal_expected) || !is_near(right, metal_expected))
+	{
+		fail("The parts did not take the same material");
+		return;
+	}
+
+	// the parts move together: at half their size, one above the other, 2 cm above and below the new centre (a pixel is bigger next to
+	// the smaller spheres, so the image is a little less exact)
+	scene->set_object_position(0, { 3.0f, 2.0f, 0.0f });
+	scene->set_object_rotation(0, { 0.0f, 0.0f, 90.0f });
+	scene->set_object_scale(0, { 0.5f, 0.5f, 0.5f });
+	update();
+	const Bounding_Box box       = node->get_world_bounding_box();
+	const bool         is_placed = glm::length(box.get_center() - glm::vec3{ 3.0f, 2.0f, 0.0f }) < 0.01f &&
+		glm::length(box.get_size() - glm::vec3{ 2.0f, 6.0f, 2.0f }) < 0.01f;
+	const double difference = xray_view->measure_difference_with_new_adapter();
+	std::cout << "[INFO::SIMULATOR_GUI::run_model_test] after the model is moved, turned, and scaled: transmission "
+			  << xray_view->get_transmission_at({ 3.0f, 4.0f, 0.0f }) << " and " << xray_view->get_transmission_at({ 3.0f, 0.0f, 0.0f })
+			  << " behind its parts (expected " << metal_when_half << "); the image differs from the one of a new adapter by " << difference
+			  << " of the unattenuated beam" << std::endl;
+	if (!is_placed || !is_near({ 3.0f, 4.0f, 0.0f }, metal_when_half, 0.03) || !is_near({ 3.0f, 0.0f, 0.0f }, metal_when_half, 0.03) ||
+		!is_clear(left) || !is_clear({ 6.0f, 0.0f, 0.0f }))
+	{
+		fail("The parts of the model did not move, turn, and scale together");
+		return;
+	}
+	if (!(difference >= 0.0 && difference < 1.0e-3))
+	{
+		fail("The image of the model updated in place is not the one of a new adapter");
+		return;
+	}
+
+	// the user deletes the node: every part leaves the image
+	engine->get_selection_manager()->set_selected_node_id(scene_sync->get_node_id(0));
+	engine->get_selection_manager()->delete_selected(nodes.get());
+	update();
+	if (!scene->get_objects().empty() || xray_view->get_is_image_valid() || !xray_view->get_error().empty())
+	{
+		fail("The deleted model did not leave the scene and the image: " + xray_view->get_error());
+		return;
+	}
+
+	// a model that is added to the scene without its node: there is nothing to show, so it leaves the scene, without an error
+	scene->add_object(model);
+	update();
+	update();
+	if (!scene->get_objects().empty() || xray_view->get_is_image_valid() || !xray_view->get_error().empty())
+	{
+		fail("A model without a node did not leave the scene: " + xray_view->get_error());
+		return;
+	}
+
+	// the objects of before come back. A mesh of the model that had stayed in the X-ray scene would show in their image
+	for (const Scene_Object& object : original) scene->add_object(object);
+	update();
+	const double difference_after = xray_view->get_is_image_valid() ? xray_view->measure_difference_with_new_adapter() : -1.0;
+	if (!(difference_after >= 0.0 && difference_after < 1.0e-3) || nodes->get_nodes("MODEL").size() != other_nodes + original.size())
+	{
+		fail(
+			"The objects of the scene were not put back, or a part of the model stayed in the image: it differs from the one of a new "
+			"adapter by " +
+			std::to_string(difference_after));
+		return;
+	}
+	std::cout << "[SUCCESS::SIMULATOR_GUI::run_model_test] A model with several parts gives the image of the same shapes, and its parts "
+				 "take their materials one by one and move and leave the scene together"
 			  << std::endl;
 #endif
 }

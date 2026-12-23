@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -83,34 +84,6 @@ namespace
 		return { clamp_value(values[0], lower, upper), clamp_value(values[1], lower, upper), clamp_value(values[2], lower, upper) };
 	}
 
-	// Returns the bounds of a shape, in its local space
-	Object_Bounds compute_bounds(const Shape_Data& shape)
-	{
-		Object_Bounds     bounds;
-		const std::size_t vertex_count = shape.get_vertex_count();
-		if (vertex_count == 0)
-			return bounds;
-
-		const auto get_position = [&shape](std::size_t i) {
-			const float* vertex = &shape.vertices[i * Shape_Data::FLOATS_PER_VERTEX];
-			return glm::vec3{ vertex[0], vertex[1], vertex[2] };
-		};
-		glm::vec3 lowest  = get_position(0);
-		glm::vec3 highest = lowest;
-		for (std::size_t i = 1; i < vertex_count; ++i)
-		{
-			lowest  = glm::min(lowest, get_position(i));
-			highest = glm::max(highest, get_position(i));
-		}
-
-		const glm::vec3 centre    = (lowest + highest) / 2.0f;
-		const glm::vec3 half_size = (highest - lowest) / 2.0f;
-		for (std::size_t i = 0; i < vertex_count; ++i) bounds.radius = std::max(bounds.radius, glm::length(get_position(i) - centre));
-		bounds.centre    = { centre.x, centre.y, centre.z };
-		bounds.half_size = { half_size.x, half_size.y, half_size.z };
-		return bounds;
-	}
-
 	// Returns whether the bounds of a model can keep the source and the detector outside of it: finite, and not empty
 	bool are_bounds_valid(const Object_Bounds& bounds)
 	{
@@ -173,6 +146,59 @@ Geometry_Transform Scene::make_geometry_transform(const Scene_Object& object)
 	return { { position.x, position.y, position.z }, object.rotation, { scale.x, scale.y, scale.z } };
 }
 
+Object_Bounds Scene::compute_bounds(std::span<const std::span<const float>> vertices_of_parts, std::size_t floats_per_vertex)
+{
+	Object_Bounds bounds;
+	if (floats_per_vertex < 3)
+		return bounds;
+
+	const auto for_each_position = [vertices_of_parts, floats_per_vertex](auto&& action) {
+		for (const std::span<const float> vertices : vertices_of_parts)
+			for (std::size_t i = 0; i + floats_per_vertex <= vertices.size(); i += floats_per_vertex)
+				action(glm::vec3{ vertices[i], vertices[i + 1], vertices[i + 2] });
+	};
+
+	constexpr float INFINITE{ std::numeric_limits<float>::infinity() };
+	glm::vec3       lowest{ INFINITE };
+	glm::vec3       highest{ -INFINITE };
+	bool            is_empty{ true };
+	bool            is_finite{ true };
+	for_each_position([&](const glm::vec3& position) {
+		lowest    = glm::min(lowest, position);
+		highest   = glm::max(highest, position);
+		is_empty  = false;
+		is_finite = is_finite && std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z);
+	});
+	if (is_empty)
+		return bounds;
+	if (!is_finite)
+	{ // the comparisons above pass over a value that is not a number, so the box says nothing about it
+		bounds.radius = INFINITE;
+		return bounds;
+	}
+
+	const glm::vec3 centre    = (lowest + highest) / 2.0f;
+	const glm::vec3 half_size = (highest - lowest) / 2.0f;
+	for_each_position([&](const glm::vec3& position) { bounds.radius = std::max(bounds.radius, glm::length(position - centre)); });
+	bounds.centre    = { centre.x, centre.y, centre.z };
+	bounds.half_size = { half_size.x, half_size.y, half_size.z };
+	return bounds;
+}
+
+std::optional<std::size_t> Scene::get_common_material(const Scene_Object& object)
+{
+	if (object.parts.empty())
+		return std::nullopt;
+
+	const std::size_t material_index = object.parts.front().material_index;
+	for (const Object_Part& part : object.parts)
+	{
+		if (part.material_index != material_index)
+			return std::nullopt;
+	}
+	return material_index;
+}
+
 Scene Scene::make_default_scene()
 {
 	Scene scene;
@@ -223,7 +249,10 @@ std::uint64_t Scene::add_object(Scene_Object object)
 
 	object.id = next_object_id++;
 	if (object.type != Shape_Type::MODEL)
-		object.bounds = compute_bounds(object.shape);
+	{
+		const std::span<const float> vertices{ object.shape.vertices };
+		object.bounds = compute_bounds({ &vertices, 1 }, Shape_Data::FLOATS_PER_VERTEX);
+	}
 	objects.push_back(std::move(object));
 	++revision;
 	return objects.back().id;
@@ -236,6 +265,16 @@ bool Scene::set_part_material(std::size_t object_index, std::size_t part_index, 
 		return false;
 
 	objects[object_index].parts[part_index].material_index = material_index;
+	++revision;
+	return true;
+}
+
+bool Scene::set_object_material(std::size_t object_index, std::size_t material_index)
+{
+	if (object_index >= objects.size() || material_index >= Scene_Material_Table::get_materials().size())
+		return false;
+
+	for (Object_Part& part : objects[object_index].parts) part.material_index = material_index;
 	++revision;
 	return true;
 }

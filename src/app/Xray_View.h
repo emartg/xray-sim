@@ -1,12 +1,11 @@
 /*
  * Xray_View.h
- * This file defines the Xray_View class, which shows the scene as an X-ray image. It owns the adapter of gVirtualXRay, gives it the
- * meshes of the scene, computes the image when it is requested (the first time it is drawn, when the user presses the button, and
- * when the setup of the source and the detector changes), converts it to grey values (see Xray_Display), and draws it with ImGui as a
- * window next to the 3D view or as the background of the whole window (the single X-ray view). A second window has the controls of
- * the setup (see Xray_Setup).
- * Everything here needs the OpenGL context of the window to be current: the Simulator_Gui calls draw() from the frame of the
- * Engine. This file is part of the X-ray part of the simulator (it is not built without it).
+ * This file defines the Xray_View class, which shows the scene as an X-ray image. It owns the adapter of gVirtualXRay, gives it a mesh
+ * for each part of the objects of the scene, computes the image when it is requested (the first time it is drawn, when the user presses the
+ * button, and when the setup of the source and the detector changes), converts it to grey values (see Xray_Display), and draws it with
+ * ImGui as a window next to the 3D view or as the background of the whole window (the single X-ray view). A second window has the controls
+ * of the setup (see Xray_Setup). Everything here needs the OpenGL context of the window to be current: the Simulator_Gui calls draw() from
+ * the frame of the Engine. This file is part of the X-ray part of the simulator (it is not built without it).
  */
 
 #pragma once
@@ -26,6 +25,7 @@
 #include "xray/Xray_Types.h"
 
 class Gvxr_Adapter;
+class Scene_Sync;
 
 class Xray_View
 {
@@ -39,11 +39,12 @@ public:
 
 	// Constructors
 	// ------------
-	// The scene is the one that the image shows. If should_check is true, the first image is checked, and then the setup is changed
-	// to check that the changes take effect (see check_image); the results are printed with the format of the Engine
+	// The scene is the one that the image shows, and the Scene_Sync, which must live longer than the view, gives the nodes that have the
+	// geometry of the models (it can be null for a scene of shapes only). If should_check is true, the first image is checked, and then
+	// the setup is changed to check that the changes take effect (see check_image); the results are printed with the format of the Engine
 	// ("[SUCCESS::..." or "[ERROR::..."). The times of each image are printed to the console only if the user turns the option on
 	// in the setup window, or if the first image is checked (should_check)
-	explicit Xray_View(std::shared_ptr<const Scene> scene, bool should_check = false);
+	explicit Xray_View(std::shared_ptr<const Scene> scene, const Scene_Sync* scene_sync = nullptr, bool should_check = false);
 	Xray_View(const Xray_View&) = delete; // copy constructor (the view owns an OpenGL texture and the adapter)
 
 	// Operator overloads
@@ -97,6 +98,9 @@ public:
 	// not wholly in front of the source or of the detector), or an empty string. The last image stays on the screen while there is a reason
 	const std::string& get_geometry_problem() const { return geometry_problem; }
 
+	// Returns the last image, seen from the detector (see compute), which is the one of the scene if get_is_image_valid (for the tests)
+	const Xray_Image& get_image() const { return image; }
+
 	// Returns whether there is an image of the scene that is valid (not after a failure, and not for a scene without objects)
 	bool get_is_image_valid() const { return is_image_valid; }
 
@@ -121,9 +125,15 @@ private:
 	// get_images_in_last_seconds)
 	void apply_setup(bool should_recreate = false);
 
-	// Gives the mesh of an object of the scene, with its transform and its material, to an adapter, and remembers what it shows. Returns
-	// an empty string if it succeeds, or the reason of the failure
-	std::string add_object_mesh(Gvxr_Adapter& target, std::size_t object_index);
+	// Gives the mesh of each part of an object of the scene, with the transform of the object and the material of the part, to an adapter,
+	// and remembers what it shows. The meshes are made one at a time, and each one is freed when the adapter has it. A part of a model
+	// that cannot be converted (see Mesh_Converter) is left out of the X-ray scene, with a warning that says why. Returns an empty string
+	// if it succeeds, or the reason of the failure
+	std::string add_object_meshes(Gvxr_Adapter& target, std::size_t object_index);
+
+	// Makes the mesh of a part of an object of the scene for the X-ray library, in millimetres: from the scene for a shape, and from the
+	// node of the Engine for a model. Returns an empty string if it succeeds, or the reason of the failure
+	std::string make_part_mesh(std::size_t object_index, std::size_t part_index, Xray_Mesh& mesh) const;
 
 	// Computes the X-ray image of the scene with the adapter, and measures the time it takes. Sets the error on failure. Without a mesh
 	// there is no image, and no error
@@ -167,21 +177,32 @@ private:
 	// of the Engine
 	void check_image();
 
-	// Returns whether the texture has an image to show: not before the first one, nor when the X-ray scene has no object
-	bool get_is_image_shown() const { return texture != 0 && !applied_objects.empty(); }
+	// Returns whether the X-ray scene has a mesh: not without objects, nor if none of their parts could be converted
+	bool has_meshes() const;
+
+	// Returns whether the texture has an image to show: not before the first one, nor when the X-ray scene has no mesh
+	bool get_is_image_shown() const { return texture != 0 && has_meshes(); }
 
 	// Private Attributes
 	// ------------------
-	// What the X-ray scene shows of an object: its identifier in the scene, the one of its mesh in the adapter, and what the mesh has
+	// What the X-ray scene shows of a part of an object: the identifier of its mesh in the adapter, or 0 if it has none because it could
+	// not be converted, and its material
+	struct Applied_Part
+	{
+		std::uint32_t mesh_id{ 0 };
+		std::size_t   material_index{ 0 };
+	};
+
+	// What the X-ray scene shows of an object: its identifier in the scene, its transform, which all its meshes have, and its parts
 	struct Applied_Object
 	{
-		std::uint64_t         object_id{ 0 };
-		std::uint32_t         mesh_id{ 0 };
-		std::size_t           material_index{ 0 };
-		std::array<float, 16> transform{};
+		std::uint64_t             object_id{ 0 };
+		std::array<float, 16>     transform{};
+		std::vector<Applied_Part> parts;
 	};
 
 	std::shared_ptr<const Scene>  scene;
+	const Scene_Sync*             scene_sync{ nullptr }; // gives the nodes of the models; not owned
 	std::unique_ptr<Gvxr_Adapter> adapter;
 	std::string                   error; // the reason the adapter or the image failed; empty if there is none
 	bool                          is_check_requested{ false };

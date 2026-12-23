@@ -9,7 +9,6 @@
 #include <utility>
 
 #include <glm/glm.hpp>
-#include <glm/gtc/quaternion.hpp>
 
 #include "core/Core.h"
 #include "core/camera/Camera.h"
@@ -17,7 +16,9 @@
 #include "core/managers/Node_Manager.h"
 #include "core/managers/Scene_Manager.h"
 #include "core/material/Material.h"
+#include "core/material/Material_Library.h"
 #include "core/model/Shape_Model.h"
+#include "core/model/mesh/Mesh.h"
 #include "core/renderer/Renderer.h"
 #include "core/utils/string/String_Utils.h"
 
@@ -65,23 +66,31 @@ std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine
 
 std::uint32_t Scene_Builder::add_object_node(const Scene_Object& object, Core* engine)
 {
-	const Scene_Material&    material  = Scene_Material_Table::get_materials()[object.parts.front().material_index];
-	const Geometry_Transform transform = Scene::make_geometry_transform(object);
+	if (object.type == Shape_Type::MODEL)
+		return 0;
+	return add_object_node(object, std::make_shared<Shape_Model>(object.name, object.shape.vertices, object.shape.indices), engine);
+}
 
-	// the geometry, and what brings it to the scene (in centimetres, as the view is)
-	auto node = std::make_shared<Shape_Model>(
-		object.name,
-		object.shape.vertices,
-		object.shape.indices,
-		glm::vec3{ transform.position[0], transform.position[1], transform.position[2] },
-		glm::quat{ glm::radians(glm::vec3{ transform.rotation[0], transform.rotation[1], transform.rotation[2] }) },
-		glm::vec3{ transform.scale[0], transform.scale[1], transform.scale[2] });
-	set_node_colour(*node, material.albedo);
+std::uint32_t Scene_Builder::add_object_node(const Scene_Object& object, const std::shared_ptr<Node>& node, Core* engine)
+{
+	// what brings the geometry to the scene (in centimetres, as the view is), and a colour for each part
+	set_node_transform(*node, Scene::make_geometry_transform(object));
+	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
+	for (std::size_t i = 0; i < object.parts.size(); ++i)
+		set_part_colour(*engine, *node, i, materials[object.parts[i].material_index].albedo);
+
+	node->set_name(object.name);
 	node->set_name(String_Utils::generate_id_prefixed_name(node));
+	engine->get_node_manager()->add_node(node);
+	return node->get_id();
+}
 
-	const std::uint32_t node_id = node->get_id();
-	engine->get_node_manager()->add_node(std::move(node));
-	return node_id;
+void Scene_Builder::set_node_transform(Node& node, const Geometry_Transform& transform)
+{
+	// the angles are Euler angles in degrees, as the scene has them
+	node.set_position(glm::vec3{ transform.position[0], transform.position[1], transform.position[2] });
+	node.set_rotation_in_euler_angles(glm::vec3{ transform.rotation[0], transform.rotation[1], transform.rotation[2] });
+	node.set_scale(glm::vec3{ transform.scale[0], transform.scale[1], transform.scale[2] });
 }
 
 void Scene_Builder::set_node_colour(Node& node, const std::array<float, 4>& colour)
@@ -90,9 +99,25 @@ void Scene_Builder::set_node_colour(Node& node, const std::array<float, 4>& colo
 	node.set_material_override(Material::OPACITY_PARAMETER, colour[3]);
 }
 
-std::array<float, 4> Scene_Builder::get_node_colour(const Core& engine, const Node& node)
+void Scene_Builder::set_part_colour(const Core& engine, const Node& node, std::size_t part_index, const std::array<float, 4>& colour)
 {
-	const std::shared_ptr<Material> material = engine.get_renderer()->get_mesh_material(node, *node.get_meshes().front());
+	const std::shared_ptr<Material> default_material = engine.get_material_library()->get(Material_Library::DEFAULT_MATERIAL);
+	if (!default_material)
+		return; // the Engine reports it when it draws the node
+
+	// a new material each time, and not in the library of the Engine: the meshes of a file can share the one that they came with, and
+	// the library keeps its materials until the program ends
+	auto material = std::make_shared<Material>(*default_material);
+	material->set_file_path({});
+	material->set_name("Part of an object");
+	material->set_parameter(Material::COLOR_PARAMETER, glm::vec3{ colour[0], colour[1], colour[2] });
+	material->set_parameter(Material::OPACITY_PARAMETER, colour[3]);
+	node.get_meshes()[part_index]->set_material(material);
+}
+
+std::array<float, 4> Scene_Builder::get_node_colour(const Core& engine, const Node& node, std::size_t mesh_index)
+{
+	const std::shared_ptr<Material> material = engine.get_renderer()->get_mesh_material(node, *node.get_meshes()[mesh_index]);
 	const glm::vec3                 colour   = material->get_color(node.get_material_overrides());
 	return { colour.r, colour.g, colour.b, material->get_opacity(node.get_material_overrides()) };
 }
