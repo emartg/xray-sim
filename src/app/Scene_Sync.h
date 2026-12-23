@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -51,12 +50,10 @@ private:
 	// The node of an object, and what it shows of the object
 	struct Object_Node
 	{
-		std::uint64_t        object_id{ 0 };
-		std::uint32_t        node_id{ 0 };
-		std::size_t          material_index{ 0 };
-		std::array<float, 3> position{};
-		std::array<float, 3> rotation{};
-		std::array<float, 3> scale{};
+		std::uint64_t      object_id{ 0 };
+		std::uint32_t      node_id{ 0 };
+		std::size_t        material_index{ 0 };
+		Geometry_Transform transform; // of the node, which is the one of the geometry of the object
 	};
 
 	// Returns the record of a node that was just built from an object, so that it shows what the object has now

@@ -28,33 +28,46 @@ namespace
 		const std::string&   material_name)
 	{
 		Scene_Object object;
-		object.name           = name;
-		object.type           = type;
-		object.shape          = std::move(shape);
-		object.position       = position;
-		object.rotation       = rotation;
-		object.material_index = Scene_Material_Table::find(material_name);
+		object.name     = name;
+		object.type     = type;
+		object.shape    = std::move(shape);
+		object.position = position;
+		object.rotation = rotation;
+		object.parts    = { Object_Part{ "", Scene_Material_Table::find(material_name) } };
 		return object;
 	}
 
-	// Returns the model matrix of an object: the same composition as the Engine's nodes (translation, rotation, scale), with the
-	// rotation built from the Euler angles in degrees as the Engine's constructors of shapes do
-	glm::mat4 make_model_matrix(const Scene_Object& object)
+	glm::vec3 to_vector(const std::array<float, 3>& values)
 	{
-		const glm::quat rotation{ glm::radians(glm::vec3{ object.rotation[0], object.rotation[1], object.rotation[2] }) };
-		return glm::translate(glm::mat4{ 1.0f }, glm::vec3{ object.position[0], object.position[1], object.position[2] }) *
-			glm::mat4_cast(rotation) * glm::scale(glm::mat4{ 1.0f }, glm::vec3{ object.scale[0], object.scale[1], object.scale[2] });
+		return { values[0], values[1], values[2] };
 	}
 
-	// Returns the transform of an object for the X-ray library: the model matrix with the translation in millimetres, as the vertices
-	// that it moves are
+	// Returns the rotation of Euler angles in degrees, as the Engine's constructors of shapes build it
+	glm::quat make_rotation(const std::array<float, 3>& angles)
+	{
+		return glm::quat{ glm::radians(to_vector(angles)) };
+	}
+
+	// Returns the matrix of a translation, a rotation, and a scale: the same composition as the Engine's nodes
+	glm::mat4 make_matrix(const glm::vec3& position, const std::array<float, 3>& rotation, const std::array<float, 3>& scale)
+	{
+		return glm::translate(glm::mat4{ 1.0f }, position) * glm::mat4_cast(make_rotation(rotation)) *
+			glm::scale(glm::mat4{ 1.0f }, to_vector(scale));
+	}
+
+	// Returns the matrix that brings the geometry of an object, in its own unit, to the scene, in centimetres
+	glm::mat4 make_model_matrix(const Scene_Object& object)
+	{
+		const Geometry_Transform transform = Scene::make_geometry_transform(object);
+		return make_matrix(to_vector(transform.position), transform.rotation, transform.scale);
+	}
+
+	// Returns the transform of an object for the X-ray library: the translation is in millimetres, as the vertices that it moves are, and
+	// the scale is the one of the object alone, because the vertices have their unit applied
 	glm::mat4 make_xray_model_matrix(const Scene_Object& object)
 	{
-		const glm::quat rotation{ glm::radians(glm::vec3{ object.rotation[0], object.rotation[1], object.rotation[2] }) };
-		return glm::translate(
-				   glm::mat4{ 1.0f },
-				   glm::vec3{ object.position[0], object.position[1], object.position[2] } * Scene::MILLIMETRES_PER_UNIT) *
-			glm::mat4_cast(rotation) * glm::scale(glm::mat4{ 1.0f }, glm::vec3{ object.scale[0], object.scale[1], object.scale[2] });
+		const Geometry_Transform transform = Scene::make_geometry_transform(object);
+		return make_matrix(to_vector(transform.position) * Scene::MILLIMETRES_PER_UNIT, object.rotation, object.scale);
 	}
 
 	// Puts a value within its limits (a value that is not a number goes to the lower limit)
@@ -98,6 +111,19 @@ namespace
 		return bounds;
 	}
 
+	// Returns whether the bounds of a model can keep the source and the detector outside of it: finite, and not empty
+	bool are_bounds_valid(const Object_Bounds& bounds)
+	{
+		float sum{ bounds.radius };
+		for (std::size_t i = 0; i < 3; ++i)
+		{
+			if (!(bounds.half_size[i] >= 0.0f))
+				return false;
+			sum += std::abs(bounds.centre[i]) + bounds.half_size[i];
+		}
+		return bounds.radius > 0.0f && std::isfinite(sum);
+	}
+
 	// The bounds of an object in the scene, with its transform applied: a box with its own axes, and a sphere, around the same centre
 	struct World_Bounds
 	{
@@ -109,15 +135,15 @@ namespace
 
 	World_Bounds make_world_bounds(const Scene_Object& object)
 	{
-		const glm::mat4      model = make_model_matrix(object);
-		const Object_Bounds& local = object.bounds;
-		const glm::vec3      scale{ object.scale[0], object.scale[1], object.scale[2] };
+		const Geometry_Transform transform = Scene::make_geometry_transform(object);
+		const glm::mat3          rotation  = glm::mat3_cast(make_rotation(transform.rotation));
+		const glm::vec3          scale     = to_vector(transform.scale); // positive
 
 		World_Bounds bounds;
-		bounds.centre = glm::vec3{ model * glm::vec4{ local.centre[0], local.centre[1], local.centre[2], 1.0f } };
-		for (int axis = 0; axis < 3; ++axis) bounds.axes[axis] = glm::vec3{ model[axis] } / scale[axis]; // the scales are positive
-		bounds.half_size = glm::vec3{ local.half_size[0], local.half_size[1], local.half_size[2] } * scale;
-		bounds.radius    = local.radius * std::max({ scale.x, scale.y, scale.z });
+		bounds.centre    = to_vector(transform.position) + rotation * (scale * to_vector(object.bounds.centre));
+		bounds.axes      = rotation;
+		bounds.half_size = scale * to_vector(object.bounds.half_size);
+		bounds.radius    = object.bounds.radius * std::max({ scale.x, scale.y, scale.z });
 		return bounds;
 	}
 } // namespace
@@ -131,8 +157,20 @@ const char* Scene::get_shape_type_name(Shape_Type type)
 		case Shape_Type::CUBE: return "Cube";
 		case Shape_Type::SPHERE: return "Sphere";
 		case Shape_Type::CYLINDER: return "Cylinder";
+		case Shape_Type::MODEL: return "Model";
 	}
 	return "Unknown";
+}
+
+Geometry_Transform Scene::make_geometry_transform(const Scene_Object& object)
+{
+	const float     centimetres_per_unit = object.millimetres_per_unit / MILLIMETRES_PER_UNIT;
+	const glm::vec3 scale                = to_vector(object.scale) * centimetres_per_unit;
+
+	// the point of the geometry that is at the position of the object
+	const glm::vec3 pivot    = object.type == Shape_Type::MODEL ? to_vector(object.bounds.centre) : glm::vec3{ 0.0f };
+	const glm::vec3 position = to_vector(object.position) - make_rotation(object.rotation) * (scale * pivot);
+	return { { position.x, position.y, position.z }, object.rotation, { scale.x, scale.y, scale.z } };
 }
 
 Scene Scene::make_default_scene()
@@ -173,19 +211,31 @@ Scene Scene::make_default_scene()
 // --------------
 std::uint64_t Scene::add_object(Scene_Object object)
 {
-	object.id     = next_object_id++;
-	object.bounds = compute_bounds(object.shape);
+	const std::size_t material_count = Scene_Material_Table::get_materials().size();
+	if (object.parts.empty() ||
+		std::any_of(
+			object.parts.begin(),
+			object.parts.end(),
+			[material_count](const Object_Part& part) { return part.material_index >= material_count; }) ||
+		!(object.millimetres_per_unit > 0.0f) || !std::isfinite(object.millimetres_per_unit) ||
+		(object.type == Shape_Type::MODEL && !are_bounds_valid(object.bounds)))
+		return 0;
+
+	object.id = next_object_id++;
+	if (object.type != Shape_Type::MODEL)
+		object.bounds = compute_bounds(object.shape);
 	objects.push_back(std::move(object));
 	++revision;
 	return objects.back().id;
 }
 
-bool Scene::set_object_material(std::size_t object_index, std::size_t material_index)
+bool Scene::set_part_material(std::size_t object_index, std::size_t part_index, std::size_t material_index)
 {
-	if (object_index >= objects.size() || material_index >= Scene_Material_Table::get_materials().size())
+	if (object_index >= objects.size() || part_index >= objects[object_index].parts.size() ||
+		material_index >= Scene_Material_Table::get_materials().size())
 		return false;
 
-	objects[object_index].material_index = material_index;
+	objects[object_index].parts[part_index].material_index = material_index;
 	++revision;
 	return true;
 }
@@ -248,19 +298,18 @@ Xray_Mesh Scene::make_xray_local_mesh(std::size_t object_index) const
 	if (object_index >= objects.size())
 		return mesh;
 
-	const Scene_Object&                object    = objects[object_index];
-	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
-	mesh.name                                    = object.name;
+	const Scene_Object& object = objects[object_index];
+	mesh.name                  = object.name;
 	mesh.positions.reserve(object.shape.get_vertex_count() * 3);
 	for (std::size_t i = 0; i < object.shape.get_vertex_count(); ++i)
 	{
 		const float* vertex = &object.shape.vertices[i * Shape_Data::FLOATS_PER_VERTEX];
 		mesh.positions.insert(
 			mesh.positions.end(),
-			{ vertex[0] * MILLIMETRES_PER_UNIT, vertex[1] * MILLIMETRES_PER_UNIT, vertex[2] * MILLIMETRES_PER_UNIT });
+			{ vertex[0] * object.millimetres_per_unit, vertex[1] * object.millimetres_per_unit, vertex[2] * object.millimetres_per_unit });
 	}
 	mesh.indices  = object.shape.indices;
-	mesh.material = materials[object.material_index < materials.size() ? object.material_index : 0].xray;
+	mesh.material = Scene_Material_Table::get_materials()[object.parts.front().material_index].xray;
 	return mesh;
 }
 
@@ -332,10 +381,8 @@ std::vector<Xray_Mesh> Scene::make_xray_meshes() const
 			const glm::vec3 world  = glm::vec3{ model * glm::vec4{ vertex[0], vertex[1], vertex[2], 1.0f } } * MILLIMETRES_PER_UNIT;
 			mesh.positions.insert(mesh.positions.end(), { world.x, world.y, world.z });
 		}
-		mesh.indices = object.shape.indices;
-
-		const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
-		mesh.material                                = materials[object.material_index < materials.size() ? object.material_index : 0].xray;
+		mesh.indices  = object.shape.indices;
+		mesh.material = Scene_Material_Table::get_materials()[object.parts.front().material_index].xray;
 
 		meshes.push_back(std::move(mesh));
 	}

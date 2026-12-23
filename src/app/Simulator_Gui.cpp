@@ -467,7 +467,7 @@ void Simulator_Gui::draw_scene_window()
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(Scene::get_shape_type_name(object.type));
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(object.material_index < materials.size() ? materials[object.material_index].name.c_str() : "?");
+			ImGui::TextUnformatted(materials[object.parts.front().material_index].name.c_str());
 			ImGui::TableNextColumn();
 			ImGui::Text("%.1f, %.1f, %.1f", object.position[0], object.position[1], object.position[2]);
 		}
@@ -485,14 +485,14 @@ void Simulator_Gui::draw_scene_window()
 		const Scene_Object& object = scene->get_objects()[*selected];
 		ImGui::TextWrapped("Selected: %s (%s)", object.name.c_str(), Scene::get_shape_type_name(object.type));
 
-		std::size_t material_index = object.material_index < materials.size() ? object.material_index : 0;
+		std::size_t material_index = object.parts.front().material_index;
 		if (ImGui::BeginCombo("Material", materials[material_index].name.c_str()))
 		{
 			for (std::size_t i = 0; i < materials.size(); ++i)
 			{
 				if (ImGui::Selectable(materials[i].name.c_str(), i == material_index))
 				{
-					scene->set_object_material(*selected, i); // the node and the X-ray image follow: see Scene_Sync and Xray_View
+					scene->set_part_material(*selected, 0, i); // the node and the X-ray image follow: see Scene_Sync and Xray_View
 					scene_sync->update();
 				}
 				if (i == material_index)
@@ -503,7 +503,7 @@ void Simulator_Gui::draw_scene_window()
 
 		// the object may have changed (the combo): it is read again
 		const Scene_Object& current = scene->get_objects()[*selected];
-		material_index              = current.material_index < materials.size() ? current.material_index : 0;
+		material_index              = current.parts.front().material_index;
 		ImGui::TextWrapped(
 			"X-ray material: %s, %.3g g/cm3",
 			materials[material_index].xray.compound.c_str(),
@@ -588,7 +588,7 @@ void Simulator_Gui::run_scene_change_test()
 	const float  water_x      = scene->get_objects()[water].position[0];
 	const float  water_y      = scene->get_objects()[water].position[1];
 	const double water_before = xray_view->get_transmission_at(water_x, water_y);
-	scene->set_object_material(water, aluminium);
+	scene->set_part_material(water, 0, aluminium);
 	scene_sync->update();
 	xray_view->update_scene();
 

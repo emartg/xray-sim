@@ -3,8 +3,8 @@
  * This file is the test of the scene library: the shapes (closed surfaces with outward triangles and the volume they
  * should have), the table of materials, the default scene with its conversion to X-ray meshes (the units and the
  * transforms), the identifiers of the objects, the changes that the panel makes (a material, a transform, and a removal), and the
- * bounds, with the objects that are not in front of the source or of the detector. It needs no OpenGL context. It returns an error code if
- * a check fails, and prints each failure with the format of the Engine's messages.
+ * bounds, with the objects that are not in front of the source or of the detector, and the objects that come from a model file. It needs no
+ * OpenGL context. It returns an error code if a check fails, and prints each failure with the format of the Engine's messages.
  */
 
 #include <algorithm>
@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <random>
@@ -20,6 +21,10 @@
 #include <tuple>
 #include <vector>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include "scene/Mesh_Converter.h"
 #include "scene/Scene.h"
 #include "scene/Scene_Material_Table.h"
 #include "scene/Shape_Factory.h"
@@ -165,7 +170,7 @@ namespace
 		{
 			names.insert(object.name);
 			check(
-				object.material_index < Scene_Material_Table::get_materials().size(),
+				object.parts.size() == 1 && object.parts[0].material_index < Scene_Material_Table::get_materials().size(),
 				"scene: " + object.name + " has an invalid material");
 		}
 		check(names.size() == scene.get_objects().size(), "scene: the names of the objects should be unique");
@@ -190,7 +195,7 @@ namespace
 				"scene: the X-ray mesh of " + object.name + " is not at its position (in millimetres)");
 
 			check(
-				mesh.material.compound == Scene_Material_Table::get_materials()[object.material_index].xray.compound,
+				mesh.material.compound == Scene_Material_Table::get_materials()[object.parts[0].material_index].xray.compound,
 				"scene: the X-ray material of " + object.name + " is wrong");
 		}
 	}
@@ -206,8 +211,8 @@ namespace
 
 		// a new material changes the object, the revision, and the X-ray mesh
 		std::uint64_t revision = scene.get_revision();
-		check(scene.set_object_material(0, aluminium), "changes: a valid change of material should succeed");
-		check(scene.get_objects()[0].material_index == aluminium, "changes: the object should have the new material");
+		check(scene.set_part_material(0, 0, aluminium), "changes: a valid change of material should succeed");
+		check(scene.get_objects()[0].parts[0].material_index == aluminium, "changes: the object should have the new material");
 		check(scene.get_revision() > revision, "changes: a change of material should raise the revision");
 		check(
 			scene.make_xray_meshes()[0].material.compound == Scene_Material_Table::get_materials()[aluminium].xray.compound,
@@ -215,12 +220,13 @@ namespace
 
 		// an object or a material that does not exist changes nothing
 		revision                        = scene.get_revision();
-		const std::size_t material_here = scene.get_objects()[1].material_index;
-		check(!scene.set_object_material(99, aluminium), "changes: a material of an object that does not exist should be refused");
+		const std::size_t material_here = scene.get_objects()[1].parts[0].material_index;
+		check(!scene.set_part_material(99, 0, aluminium), "changes: a material of an object that does not exist should be refused");
 		check(
-			!scene.set_object_material(1, Scene_Material_Table::get_materials().size()),
+			!scene.set_part_material(1, 0, Scene_Material_Table::get_materials().size()),
 			"changes: a material that does not exist should be refused");
-		check(scene.get_objects()[1].material_index == material_here, "changes: a refused change should change nothing");
+		check(!scene.set_part_material(1, 1, aluminium), "changes: a shape should have one part only");
+		check(scene.get_objects()[1].parts[0].material_index == material_here, "changes: a refused change should change nothing");
 		check(scene.get_revision() == revision, "changes: a refused change should not raise the revision");
 
 		// the removal moves the other objects down
@@ -250,7 +256,7 @@ namespace
 		const Scene_Object removed = scene.get_objects()[1];
 		scene.remove_object(1);
 		scene.set_object_position(1, { 1.0f, 2.0f, 3.0f });
-		scene.set_object_material(1, 0);
+		scene.set_part_material(1, 0, 0);
 		check(
 			scene.find_object_index(ids[0]) == std::size_t{ 0 } && scene.find_object_index(ids[2]) == std::size_t{ 1 } &&
 				scene.find_object_index(ids[3]) == std::size_t{ 2 },
@@ -601,6 +607,199 @@ namespace
 		check(missed == 0, "front: " + std::to_string(missed) + " objects with a vertex that is not in front were not found");
 		check(wrong_boxes == 0, "front: " + std::to_string(wrong_boxes) + " boxes that are in front were found");
 	}
+
+	// A cube of 6 cm, as a model file gives it: in a unit of the given length, and with its centre away from the origin of the file
+	struct Model_Cube
+	{
+		std::vector<float>         positions;
+		std::vector<std::uint32_t> indices;
+		Scene_Object               object; // its description, with the bounds of the positions and two parts
+	};
+
+	Model_Cube make_model_cube(float millimetres_per_unit, const std::array<float, 3>& centre)
+	{
+		const float      half_side = 30.0f / millimetres_per_unit;
+		const Shape_Data shape     = Shape_Factory::make_cube(2.0f); // the coordinates are 1 and -1
+		Model_Cube       cube;
+		for (std::size_t i = 0; i < shape.get_vertex_count(); ++i)
+			for (std::size_t k = 0; k < 3; ++k)
+				cube.positions.push_back(centre[k] + half_side * shape.vertices[i * Shape_Data::FLOATS_PER_VERTEX + k]);
+		cube.indices = shape.indices;
+
+		cube.object.name                 = "Model Cube";
+		cube.object.type                 = Shape_Type::MODEL;
+		cube.object.file_path            = "cube.obj";
+		cube.object.millimetres_per_unit = millimetres_per_unit;
+		cube.object.bounds               = { centre, { half_side, half_side, half_side }, half_side * std::sqrt(3.0f) };
+		cube.object.parts                = { { "Skin", 0 }, { "Bone", 0 } };
+		return cube;
+	}
+
+	// Checks an object that comes from a model file: at the same place as the shape of the same size, whatever the unit and the origin of
+	// its file, for the X-ray library, for the Engine, and for the checks of the source and of the detector
+	void test_loaded_objects()
+	{
+		// a file in metres, in centimetres, and in millimetres, each with the cube at (3, -2, 1) m from its origin
+		for (const float unit : { 1000.0f, 10.0f, 1.0f })
+		{
+			const std::string          name = "model in a unit of " + std::to_string(unit) + " mm: ";
+			const std::array<float, 3> origin_to_centre{ 3000.0f / unit, -2000.0f / unit, 1000.0f / unit };
+			const Model_Cube           cube = make_model_cube(unit, origin_to_centre);
+			Scene_Object               shape;
+			shape.shape = Shape_Factory::make_cube(6.0f);
+
+			Scene scene; // the object 0 is the shape, and the object 1 is the model, with the same transform
+			scene.add_object(shape);
+			check(scene.add_object(cube.object) != 0, name + "it should be added");
+			for (std::size_t i = 0; i < 2; ++i)
+			{
+				scene.set_object_position(i, { 5.0f, -4.0f, 7.0f });
+				scene.set_object_rotation(i, { 20.0f, 30.0f, 40.0f });
+				scene.set_object_scale(i, { 1.5f, 0.5f, 2.0f });
+			}
+			const std::vector<float> expected = scene.make_xray_meshes()[0].positions; // in millimetres
+
+			// the X-ray library: the mesh of the file, converted, with the transform of the object. The converter joins the vertices, so
+			// each vertex of the shape is looked for among them
+			const Mesh_Conversion conversion = Mesh_Converter::convert(cube.positions, 3, cube.indices, unit);
+			check(conversion.error.empty() && conversion.mesh.positions.size() == 24, name + "the converter should give eight vertices");
+			const std::array<float, 16> m = scene.get_xray_transform(1);
+			std::vector<Point>          moved;
+			for (std::size_t j = 0; j + 2 < conversion.mesh.positions.size(); j += 3)
+			{
+				Point point{ m[12], m[13], m[14] };
+				for (std::size_t axis = 0; axis < 3; ++axis)
+					for (std::size_t k = 0; k < 3; ++k)
+						point[k] += static_cast<double>(m[axis * 4 + k]) * conversion.mesh.positions[j + axis];
+				moved.push_back(point);
+			}
+			double farthest{ 0.0 };
+			for (std::size_t j = 0; j + 2 < expected.size(); j += 3)
+			{
+				double closest{ 1.0e9 };
+				for (const Point& point : moved)
+				{
+					const Point offset{ point[0] - expected[j], point[1] - expected[j + 1], point[2] - expected[j + 2] };
+					closest = std::min(closest, std::sqrt(dot(offset, offset)));
+				}
+				farthest = std::max(farthest, closest);
+			}
+			check(farthest < 0.005, name + "the X-ray mesh is " + std::to_string(farthest) + " mm away from the one of the shape");
+
+			// the Engine: the vertices of the file as they are, with the scale, the rotation, and the translation of a node, in this order
+			const Geometry_Transform node = Scene::make_geometry_transform(scene.get_objects()[1]);
+			const glm::quat          rotation{ glm::radians(glm::vec3{ node.rotation[0], node.rotation[1], node.rotation[2] }) };
+			double                   largest_difference{ 0.0 };
+			for (std::size_t j = 0; j + 2 < expected.size() && expected.size() == cube.positions.size(); j += 3)
+			{
+				const glm::vec3 vertex{ cube.positions[j], cube.positions[j + 1], cube.positions[j + 2] };
+				const glm::vec3 world = glm::vec3{ node.position[0], node.position[1], node.position[2] } +
+					rotation * (glm::vec3{ node.scale[0], node.scale[1], node.scale[2] } * vertex);
+				const glm::vec3 wanted = glm::vec3{ expected[j], expected[j + 1], expected[j + 2] } / Scene::MILLIMETRES_PER_UNIT;
+				largest_difference     = std::max(largest_difference, static_cast<double>(glm::length(world - wanted)));
+			}
+			check(expected.size() == cube.positions.size(), name + "the shape and the file should have the same vertices");
+			check(largest_difference < 0.0005, name + "the node is " + std::to_string(largest_difference) + " cm away from the shape");
+
+			// the checks of the source and of the detector: the same answers as for the shape
+			Scene shape_only = scene, model_only = scene;
+			shape_only.remove_object(1);
+			model_only.remove_object(0);
+			std::mt19937 generator{ 20261223 };
+			const auto   pick = [&generator](double lower, double upper) {
+				return static_cast<float>(lower + (upper - lower) * (generator() / 4294967295.0));
+			};
+			int points_inside{ 0 }, planes_in_front{ 0 }, different{ 0 };
+			for (int i = 0; i < 2000; ++i)
+			{
+				const std::array<float, 3> point{ 5.0f + pick(-7, 7), -4.0f + pick(-7, 7), 7.0f + pick(-7, 7) };
+				const double               yaw = pick(-3.1, 3.1), pitch = pick(-1.5, 1.5);
+				const std::array<float, 3> direction{ static_cast<float>(std::sin(yaw) * std::cos(pitch)),
+													  static_cast<float>(std::sin(pitch)),
+													  static_cast<float>(std::cos(yaw) * std::cos(pitch)) };
+
+				const bool is_inside   = shape_only.find_object_around_point(point) != nullptr;
+				const bool is_in_front = shape_only.find_object_not_in_front(point, direction) == nullptr;
+				points_inside += is_inside;
+				planes_in_front += is_in_front;
+				different += is_inside != (model_only.find_object_around_point(point) != nullptr);
+				different += is_in_front != (model_only.find_object_not_in_front(point, direction) == nullptr);
+			}
+			check(
+				points_inside > 50 && planes_in_front > 50 && different == 0,
+				name + std::to_string(different) + " checks differ from the ones of the shape (" + std::to_string(points_inside) +
+					" points inside, " + std::to_string(planes_in_front) + " planes behind it)");
+
+			// the scene has no geometry of the model, and its position is the one of its centre
+			check(scene.make_xray_local_mesh(1).positions.empty(), name + "the scene should have no copy of the geometry");
+			scene.set_object_position(1, { 100.0f, 0.0f, 0.0f });
+			check(
+				scene.get_objects()[1].position[0] == Scene::MAX_POSITION &&
+					scene.find_object_around_point({ Scene::MAX_POSITION, 0.0f, 0.0f }) == &scene.get_objects()[1],
+				name + "its centre should be at its position, within the limits");
+		}
+
+		// a shape keeps its own transform, exactly
+		const Scene default_scene = Scene::make_default_scene();
+		for (const Scene_Object& object : default_scene.get_objects())
+		{
+			const Geometry_Transform transform = Scene::make_geometry_transform(object);
+			check(
+				transform.position == object.position && transform.rotation == object.rotation && transform.scale == object.scale,
+				"model: the transform of the geometry of " + object.name + " should be the one of the object");
+		}
+
+		// the material of a part changes that part only
+		const Scene_Object model = make_model_cube(1000.0f, { 3.0f, -2.0f, 1.0f }).object;
+		Scene              scene;
+		scene.add_object(model);
+		const std::size_t iron     = Scene_Material_Table::find("Iron");
+		std::uint64_t     revision = scene.get_revision();
+		check(scene.set_part_material(0, 1, iron), "model: a new material of its second part should be accepted");
+		check(
+			scene.get_objects()[0].parts[0].material_index == 0 && scene.get_objects()[0].parts[1].material_index == iron &&
+				scene.get_objects()[0].parts[1].name == "Bone",
+			"model: only the material of the second part should change");
+		check(scene.get_revision() > revision, "model: a new material of a part should raise the revision");
+		revision = scene.get_revision();
+		check(!scene.set_part_material(0, 2, iron), "model: the material of a part that does not exist should be refused");
+
+		// what cannot be shown right is refused, and changes nothing
+		const auto is_refused = [&scene, &model](const auto& change) {
+			Scene_Object wrong = model;
+			change(wrong);
+			return scene.add_object(wrong) == 0;
+		};
+		const float infinity = std::numeric_limits<float>::infinity();
+		check(is_refused([](Scene_Object& wrong) { wrong.parts.clear(); }), "model: an object without parts should be refused");
+		check(
+			is_refused([](Scene_Object& wrong) { wrong.parts[1].material_index = Scene_Material_Table::get_materials().size(); }),
+			"model: a part with a material that does not exist should be refused");
+		for (const float unit : { 0.0f, -1.0f, infinity, std::nanf("") })
+			check(
+				is_refused([unit](Scene_Object& wrong) { wrong.millimetres_per_unit = unit; }),
+				"model: a unit of " + std::to_string(unit) + " should be refused");
+		check(is_refused([](Scene_Object& wrong) { wrong.bounds = {}; }), "model: empty bounds should be refused");
+		check(
+			is_refused([](Scene_Object& wrong) { wrong.bounds.centre[1] = std::nanf(""); }) &&
+				is_refused([](Scene_Object& wrong) { wrong.bounds.half_size[2] = std::nanf(""); }) &&
+				is_refused([infinity](Scene_Object& wrong) { wrong.bounds.half_size[0] = infinity; }) &&
+				is_refused([infinity](Scene_Object& wrong) { wrong.bounds.radius = infinity; }),
+			"model: bounds that are not finite should be refused");
+		check(
+			scene.get_objects().size() == 1 && scene.get_revision() == revision,
+			"model: an object that is refused should not change the scene");
+
+		// removed and added again: it keeps what its file gave
+		const Scene_Object copy = scene.get_objects()[0];
+		scene.remove_object(0);
+		check(scene.add_object(copy) > copy.id, "model: it should be added again, with a new identifier");
+		const Scene_Object& again = scene.get_objects()[0];
+		check(
+			again.file_path == copy.file_path && again.bounds.centre == copy.bounds.centre && again.bounds.radius == copy.bounds.radius &&
+				again.parts.size() == 2 && again.parts[1].material_index == iron,
+			"model: an object that is added again should keep its file, its bounds, and its parts");
+	}
 } // namespace
 
 int main()
@@ -614,6 +813,7 @@ int main()
 	test_object_bounds();
 	test_points_in_boxes();
 	test_objects_in_front();
+	test_loaded_objects();
 
 	if (failures != 0)
 	{
