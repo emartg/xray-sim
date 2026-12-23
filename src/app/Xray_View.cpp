@@ -16,6 +16,10 @@
 #include <glad/glad.h>
 #include <imgui.h>
 
+#include "Model_Geometry.h"
+#include "Scene_Sync.h"
+#include "core/Node.h"
+#include "scene/Mesh_Converter.h"
 #include "scene/Scene_Material_Table.h"
 #include "xray/Gvxr_Adapter.h"
 
@@ -58,8 +62,9 @@ namespace
 
 // Constructors
 // ------------
-Xray_View::Xray_View(std::shared_ptr<const Scene> scene, bool should_check) :
+Xray_View::Xray_View(std::shared_ptr<const Scene> scene, const Scene_Sync* scene_sync, bool should_check) :
 	scene{ std::move(scene) },
+	scene_sync{ scene_sync },
 	is_check_requested{ should_check },
 	is_console_output_enabled{ should_check }
 {}
@@ -169,7 +174,7 @@ void Xray_View::apply_setup(bool should_recreate)
 		scene_ms = 0.0;
 		applied_objects.clear();
 		error = new_adapter->initialise(setup.make_beam(), setup.make_detector());
-		for (std::size_t i = 0; i < scene->get_objects().size() && error.empty(); ++i) error = add_object_mesh(*new_adapter, i);
+		for (std::size_t i = 0; i < scene->get_objects().size() && error.empty(); ++i) error = add_object_meshes(*new_adapter, i);
 
 		adapter          = std::move(new_adapter); // kept even after a failure, so that the initialisation is not tried again every frame
 		applied_revision = scene->get_revision();
@@ -185,7 +190,7 @@ void Xray_View::apply_setup(bool should_recreate)
 	compute();
 
 	apply_ms = get_milliseconds_since(apply_start);
-	if (!is_image_valid) // a failure, or a scene without objects
+	if (!is_image_valid) // a failure, or an X-ray scene without meshes
 		return;
 	image_times.push_back(std::chrono::steady_clock::now());
 	if (!is_console_output_enabled)
@@ -208,20 +213,62 @@ void Xray_View::apply_setup(bool should_recreate)
 			  << std::endl;
 }
 
-std::string Xray_View::add_object_mesh(Gvxr_Adapter& target, std::size_t object_index)
+std::string Xray_View::make_part_mesh(std::size_t object_index, std::size_t part_index, Xray_Mesh& mesh) const
 {
-	const Scene_Object& object      = scene->get_objects()[object_index];
-	const auto          scene_start = std::chrono::steady_clock::now();
-	const Xray_Mesh     mesh        = scene->make_xray_local_mesh(object_index);
-	scene_ms += get_milliseconds_since(scene_start);
+	const Scene_Object& object = scene->get_objects()[object_index];
+	const Object_Part&  part   = object.parts[part_index];
+	if (object.type != Shape_Type::MODEL)
+	{
+		mesh = scene->make_xray_local_mesh(object_index);
+		return "";
+	}
 
-	Applied_Object applied{ object.id, 0, object.parts.front().material_index, scene->get_xray_transform(object_index) };
-	std::string    reason = target.add_mesh(mesh, applied.mesh_id);
-	if (reason.empty())
-		reason = target.set_mesh_transform(applied.mesh_id, applied.transform);
-	if (reason.empty())
-		applied_objects.push_back(applied);
-	return reason;
+	const std::shared_ptr<Node> node = scene_sync ? scene_sync->get_node(object_index) : nullptr;
+	if (!node)
+		return "The model has no node";
+	Mesh_Conversion conversion = Model_Geometry::convert_part(*node, part_index, object.millimetres_per_unit);
+	mesh                       = std::move(conversion.mesh);
+	mesh.name                  = object.name + ": " + part.name;
+	mesh.material              = Scene_Material_Table::get_materials()[part.material_index].xray;
+	return conversion.error;
+}
+
+std::string Xray_View::add_object_meshes(Gvxr_Adapter& target, std::size_t object_index)
+{
+	const Scene_Object& object = scene->get_objects()[object_index];
+	Applied_Object      applied{ object.id, scene->get_xray_transform(object_index), {} };
+	for (std::size_t i = 0; i < object.parts.size(); ++i)
+	{
+		const auto        scene_start = std::chrono::steady_clock::now();
+		Xray_Mesh         mesh;
+		const std::string problem = make_part_mesh(object_index, i, mesh);
+		scene_ms += get_milliseconds_since(scene_start);
+
+		Applied_Part part{ 0, object.parts[i].material_index };
+		if (problem.empty())
+		{
+			std::string reason = target.add_mesh(mesh, part.mesh_id);
+			if (reason.empty())
+				reason = target.set_mesh_transform(part.mesh_id, applied.transform);
+			if (!reason.empty())
+				return reason;
+		}
+		else
+		{
+			std::cerr << "[WARNING::XRAY_VIEW::add_object_meshes] The part " << i + 1 << " of '" << object.name << "' ('"
+					  << object.parts[i].name << "') is not in the X-ray image: " << problem << std::endl;
+		}
+		applied.parts.push_back(part);
+	}
+	applied_objects.push_back(std::move(applied));
+	return "";
+}
+
+bool Xray_View::has_meshes() const
+{
+	return std::any_of(applied_objects.begin(), applied_objects.end(), [](const Applied_Object& object) {
+		return std::any_of(object.parts.begin(), object.parts.end(), [](const Applied_Part& part) { return part.mesh_id != 0; });
+	});
 }
 
 void Xray_View::update_scene()
@@ -247,7 +294,7 @@ void Xray_View::update_scene()
 	}
 
 	const auto  update_start = std::chrono::steady_clock::now();
-	std::size_t removed_count{ 0 }, added_count{ 0 };
+	std::size_t removed_count{ 0 }, added_count{ 0 }; // of meshes
 	bool        is_changed{ was_stopped };
 
 	// the objects that left the scene: their meshes leave the X-ray scene, and the other meshes stay on the GPU
@@ -255,12 +302,15 @@ void Xray_View::update_scene()
 	{
 		if (scene->find_object_index(applied_objects[i].object_id))
 			continue;
-		error = adapter->remove_mesh(applied_objects[i].mesh_id);
-		if (error.empty())
+		for (const Applied_Part& part : applied_objects[i].parts)
 		{
-			applied_objects.erase(applied_objects.begin() + static_cast<std::ptrdiff_t>(i));
+			if (part.mesh_id == 0 || !error.empty())
+				continue;
+			error = adapter->remove_mesh(part.mesh_id);
 			++removed_count;
 		}
+		if (error.empty())
+			applied_objects.erase(applied_objects.begin() + static_cast<std::ptrdiff_t>(i));
 	}
 
 	// the new objects, and the materials and the transforms of the others, which the renderer takes in place
@@ -273,33 +323,31 @@ void Xray_View::update_scene()
 		});
 		if (applied == applied_objects.end())
 		{
-			error = add_object_mesh(*adapter, i);
+			error = add_object_meshes(*adapter, i);
 			if (error.empty())
-				++added_count;
+			{
+				for (const Applied_Part& part : applied_objects.back().parts) added_count += part.mesh_id != 0 ? 1 : 0;
+			}
 			continue;
 		}
 
-		const std::size_t material_index = objects[i].parts.front().material_index;
-		if (material_index != applied->material_index)
-		{
-			error = adapter->set_mesh_material(applied->mesh_id, materials[material_index].xray);
-			if (error.empty())
-			{
-				applied->material_index = material_index;
-				is_changed              = true;
-			}
-		}
-
 		const std::array<float, 16> transform = scene->get_xray_transform(i);
-		if (error.empty() && transform != applied->transform)
+		const bool                  is_moved  = transform != applied->transform;
+		for (std::size_t k = 0; k < applied->parts.size() && error.empty(); ++k)
 		{
-			error = adapter->set_mesh_transform(applied->mesh_id, transform);
-			if (error.empty())
-			{
-				applied->transform = transform;
-				is_changed         = true;
-			}
+			Applied_Part&     part           = applied->parts[k];
+			const std::size_t material_index = objects[i].parts[k].material_index;
+			const bool        is_new         = material_index != part.material_index;
+			if (part.mesh_id == 0 || (!is_new && !is_moved))
+				continue;
+			if (is_new)
+				error = adapter->set_mesh_material(part.mesh_id, materials[material_index].xray);
+			if (is_moved && error.empty())
+				error = adapter->set_mesh_transform(part.mesh_id, transform);
+			part.material_index = material_index;
+			is_changed          = true;
 		}
+		applied->transform = transform;
 	}
 	if (removed_count > 0 || added_count > 0)
 	{
@@ -366,7 +414,7 @@ void Xray_View::compute()
 {
 	if (!adapter || !error.empty())
 		return;
-	if (applied_objects.empty())
+	if (!has_meshes())
 	{ // the library needs at least one mesh: a scene without objects has no image
 		is_image_valid = false;
 		return;
@@ -751,6 +799,10 @@ void Xray_View::draw_window()
 	else if (scene->get_objects().empty())
 	{
 		ImGui::TextWrapped("The scene has no objects, so there is no X-ray image.");
+	}
+	else if (geometry_problem.empty() && !has_meshes())
+	{
+		ImGui::TextWrapped("No object has a mesh that the X-ray image can show, so there is no image (the console says why).");
 	}
 	else
 	{

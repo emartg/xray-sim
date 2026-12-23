@@ -4,7 +4,7 @@
  * It implements the Gui_Layer interface: the platform renderer owns the ImGui context and backends,
  * and calls this class to draw the windows every frame.
  * For now it draws a placeholder window, the list of the objects of the scene with the panel of the selected object (its data, and the
- * combo of its material), and the X-ray view of the scene (see Xray_View) with the tube and the detector in the 3D view (see
+ * combo of the material of its parts), and the X-ray view of the scene (see Xray_View) with the tube and the detector in the 3D view (see
  * Tube_Display), it lets the Engine's mouse camera move the 3D view only over the 3D view (see update_camera), and
  * it can run the self-test of the X-ray library inside the first frame (see run_xray_self_test), until the panels of the
  * simulator are written.
@@ -60,7 +60,7 @@ private:
 	// Engine ("[SUCCESS::..." or "[ERROR::...")
 	void run_xray_self_test();
 
-	// Draws the table of the objects and the panel of the selected object, with the combo of its material
+	// Draws the table of the objects and the panel of the selected object, with the combo of the material of all its parts
 	void draw_scene_window();
 
 	// Enables the Engine's mouse camera (its Input_Manager) while the mouse is over the 3D view, and disables it over a window of the
@@ -83,9 +83,17 @@ private:
 	// format of the Engine
 	void run_object_list_test();
 
+	// Checks an object with several parts, as a model file gives it: a node with two closed spheres, in metres and away from the origin,
+	// and a third mesh that is not made of whole triangles, is added to an empty scene (see Scene_Sync::add_model). The X-ray image must be
+	// the one of the same spheres as shapes, and the one that the law of Beer-Lambert gives at their centres; the material of a part must
+	// change that part only, in the image and in the 3D view; and the parts must move, turn, scale, and leave the scene together. The third
+	// part must be left out of the image without an error, and a model without a node must leave the scene. It puts the objects back. Runs
+	// once, after run_object_list_test (--xray-view-test). It prints the result with the format of the Engine
+	void run_model_test();
+
 	// Checks that a click in the 3D view selects an object: the first call queues a click at the centre of the window, where the default
 	// scene shows the aluminium cube, and the next frames check which object is selected (the Engine resolves a click in the frame
-	// after it). Runs after run_object_list_test (--xray-view-test). It prints the result with the format of the Engine
+	// after it). Runs after run_model_test (--xray-view-test). It prints the result with the format of the Engine
 	void run_selection_test();
 
 	// Checks the camera of the 3D view through the Engine's mouse camera: update_camera enables it as the mouse and the view ask, and

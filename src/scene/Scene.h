@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -96,6 +97,14 @@ public:
 	// model, the scale has the unit of its file too, and the position is the one that puts the centre of its bounds on the object's
 	static Geometry_Transform make_geometry_transform(const Scene_Object& object);
 
+	// Returns the bounds of a geometry, given as the vertices of each of its parts, stored with the given number of floats each (the
+	// position comes first). They are not finite if a position is not a finite number, so that add_object refuses the object, and empty
+	// without vertices
+	static Object_Bounds compute_bounds(std::span<const std::span<const float>> vertices_of_parts, std::size_t floats_per_vertex);
+
+	// Returns the material that all the parts of an object have, or nothing if they have different ones
+	static std::optional<std::size_t> get_common_material(const Scene_Object& object);
+
 	// Creates the default scene: a sphere of water, a rotated cube of aluminium, a cylinder of bone, and a small
 	// sphere of iron, side by side
 	static Scene make_default_scene();
@@ -113,6 +122,9 @@ public:
 	// Changes the material of a part of an object (a shape has one, the part 0). Returns false, and changes nothing, if the object, the
 	// part, or the material does not exist
 	bool set_part_material(std::size_t object_index, std::size_t part_index, std::size_t material_index);
+
+	// Changes the material of every part of an object. Returns false, and changes nothing, if the object or the material does not exist
+	bool set_object_material(std::size_t object_index, std::size_t material_index);
 
 	// Removes an object (the ones after it move one place down). Returns false, and changes nothing, if it does not exist
 	bool remove_object(std::size_t object_index);
