@@ -637,6 +637,10 @@ std::string Gvxr_Adapter::compute_image(Xray_Image& image)
 		image.pixels.assign(static_cast<std::size_t>(image.width) * image.height, 0.0f);
 		implementation->renderer.getFBO(XRAY_DETECTOR_ENERGY_FLUENCE_FBO_ID, image.pixels.data(), image.width, image.height);
 		implementation->timings.read_back_ms = get_milliseconds_since(read_back_start);
+
+		// the pixels hold the energy that they receive, in MeV: without an object, the photons times their energy (80 for 1000 photons
+		// of 80 keV)
+		image.beam_value = static_cast<float>(implementation->beam.getTotalEnergy() / gVirtualXRay::MeV);
 	}
 	catch (...)
 	{

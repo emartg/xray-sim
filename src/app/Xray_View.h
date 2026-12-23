@@ -162,10 +162,10 @@ private:
 	std::string find_geometry_problem(const Xray_Setup& setup_to_check) const;
 
 	// Checks the first image of the scene and that the iron sphere attenuates more than the water sphere; then changes the setup (a
-	// lower energy must attenuate more, a source with objects behind it must be refused, and another geometry and detector must still
-	// give a valid image of the right size) and checks
-	// the images, checks that the update in place gives the image of a new adapter, and restores the setup. Prints the result with the
-	// format of the Engine
+	// lower energy must attenuate more, a source with objects behind it must be refused, an object that covers the whole detector must
+	// be as dark as before, and another geometry and detector must still give a valid image of the right size) and checks the images,
+	// checks that the update in place gives the image of a new adapter, and restores the setup. Prints the result with the format of the
+	// Engine
 	void check_image();
 
 	// Returns whether the texture has an image to show: not before the first one, nor when the X-ray scene has no object
@@ -208,7 +208,7 @@ private:
 	double       adapter_reset_ms{ 0.0 };       // the destruction of the old adapter
 	double       adapter_create_ms{ 0.0 };      // the construction of the new adapter (the objects of the library, before initialise)
 	double       scene_ms{ 0.0 };               // the meshes of the scene in the units of the library, for a new adapter
-	double       mirror_ms{ 0.0 };              // the mirror of the image and the search of the reference value
+	double       mirror_ms{ 0.0 };              // the mirror of the image
 	double       grey_ms{ 0.0 };                // the conversion to grey values
 	double       upload_ms{ 0.0 };              // the creation of the texture, if it is new, and the copy of the grey values to it
 
@@ -216,7 +216,6 @@ private:
 	unsigned int                                       most_images_in_last_seconds{ 0 };
 
 	Xray_Image            image;
-	float                 reference{ 0.0f }; // value of the unattenuated beam in the image
 	double                compute_time_ms{ 0.0 };
 	bool                  is_image_valid{ false };
 	Xray_Display_Settings display_settings;
