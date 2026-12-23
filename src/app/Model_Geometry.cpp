@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -44,12 +45,21 @@ Object_Bounds Model_Geometry::compute_bounds(const Node& node)
 
 Mesh_Conversion Model_Geometry::convert_part(const Node& node, std::size_t part_index, double millimetres_per_unit)
 {
+	Mesh_Conversion             conversion;
 	const std::shared_ptr<Mesh> mesh = part_index < node.get_meshes().size() ? node.get_meshes()[part_index] : nullptr;
 	if (!mesh || !mesh->get_geometry())
 	{
-		Mesh_Conversion conversion;
 		conversion.error = "The node has no mesh for the part";
 		return conversion;
 	}
-	return Mesh_Converter::convert(get_vertices(*mesh), FLOATS_PER_VERTEX, mesh->get_geometry()->get_indices(), millimetres_per_unit);
+	try
+	{
+		conversion =
+			Mesh_Converter::convert(get_vertices(*mesh), FLOATS_PER_VERTEX, mesh->get_geometry()->get_indices(), millimetres_per_unit);
+	}
+	catch (const std::bad_alloc&)
+	{
+		conversion.error = "There is not enough memory to convert it";
+	}
+	return conversion;
 }

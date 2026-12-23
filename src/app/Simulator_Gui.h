@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "platform/gui/Gui_Layer.h"
@@ -34,8 +35,13 @@ public:
 	// The scene is the one that the list of objects and the X-ray view show (it can be null). If run_xray_self_test is true,
 	// the first frame computes the X-ray image of a test object with the X-ray library, on the context of the window, and
 	// checks it (see run_xray_self_test). If run_xray_view_test is true, the first X-ray image of the scene is checked (see
-	// Xray_View::check_image). Without the X-ray part of the simulator, they have no effect
-	explicit Simulator_Gui(std::shared_ptr<Scene> scene = nullptr, bool run_xray_self_test = false, bool run_xray_view_test = false);
+	// Xray_View::check_image). If run_model_test is true, model files are opened and checked after the first image (see
+	// run_model_file_test). Without the X-ray part of the simulator, they have no effect
+	explicit Simulator_Gui(
+		std::shared_ptr<Scene> scene              = nullptr,
+		bool                   run_xray_self_test = false,
+		bool                   run_xray_view_test = false,
+		bool                   run_model_test     = false);
 
 	// Destructor
 	// ----------
@@ -50,6 +56,10 @@ public:
 	// Sets the ids of the Engine's nodes of the objects of the scene, in the order of the objects (see Scene_Builder::build). Until
 	// then the panel cannot tell which object is selected
 	void set_node_ids(std::vector<std::uint32_t> node_ids);
+
+	// Opens a model file and adds it to the scene, given its path in UTF-8 and the length of its unit in millimetres (see
+	// Model_Loader::load). Used after set_node_ids. Returns an empty string if it succeeds, or the reason of the failure
+	std::string load_model(const std::string& path, float millimetres_per_unit);
 
 private:
 	// Private Methods
@@ -91,6 +101,14 @@ private:
 	// once, after run_object_list_test (--xray-view-test). It prints the result with the format of the Engine
 	void run_model_test();
 
+	// Checks the opening of model files (see Model_Loader): it writes one with two closed spheres of two materials, in millimetres and far
+	// from the origin, in a temporary folder whose name is not in ASCII, and opens it. Each part must have its name, and the X-ray image
+	// must be the one that the law of Beer-Lambert gives, also after the model moves and a part takes another material, and until it is
+	// deleted. The same check must fail with a file that has only one of the spheres, in centimetres, so that it is known to notice an
+	// error, and a file that does not exist must leave the scene as it was. It puts the objects back. Runs once, after the first image
+	// (--model-test). It prints the result with the format of the Engine
+	void run_model_file_test();
+
 	// Checks that a click in the 3D view selects an object: the first call queues a click at the centre of the window, where the default
 	// scene shows the aluminium cube, and the next frames check which object is selected (the Engine resolves a click in the frame
 	// after it). Runs after run_model_test (--xray-view-test). It prints the result with the format of the Engine
@@ -130,6 +148,7 @@ private:
 	std::unique_ptr<Scene_Sync> scene_sync; // keeps the Engine's nodes and the scene in step, and tells which object is selected
 	bool                        is_xray_self_test_requested{ false };
 	bool                        is_scene_change_test_requested{ false };
+	bool                        is_model_file_test_requested{ false };
 	int                         selection_test_stage{ 0 }; // 0: not requested or done, 1: queue the click, 2: check the selection
 	int                         selection_test_tries{ 0 };
 	bool                        is_camera_test_requested{ false };

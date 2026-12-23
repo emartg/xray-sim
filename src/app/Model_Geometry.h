@@ -24,6 +24,6 @@ public:
 
 	// Converts the mesh of a part for the X-ray library, in millimetres, given the length of the unit of its vertices (see
 	// Mesh_Converter::convert). It makes a copy, which can be large, so the parts are converted one at a time. It returns an error if the
-	// node has no such mesh too
+	// node has no such mesh, or if there is not enough memory, too
 	static Mesh_Conversion convert_part(const Node& node, std::size_t part_index, double millimetres_per_unit);
 };

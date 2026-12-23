@@ -812,6 +812,20 @@ namespace
 		const std::size_t iron     = Scene_Material_Table::find("Iron");
 		std::uint64_t     revision = scene.get_revision();
 		check(scene.set_part_material(0, 1, iron), "model: a new material of its second part should be accepted");
+		{ // a material that was assumed stops being so when somebody chooses it, also if it is the same one
+			Scene        assumed_scene;
+			Scene_Object assumed = scene.get_objects()[0];
+			for (Object_Part& part : assumed.parts) part.is_material_assumed = true;
+			assumed_scene.add_object(assumed);
+			const auto is_assumed = [&assumed_scene](std::size_t part) {
+				return assumed_scene.get_objects()[0].parts[part].is_material_assumed;
+			};
+			check(is_assumed(0) && is_assumed(1), "model: the scene should keep that a material was assumed");
+			assumed_scene.set_part_material(0, 0, assumed.parts[0].material_index);
+			check(!is_assumed(0) && is_assumed(1), "model: a material chosen for a part should not be an assumed one");
+			assumed_scene.set_object_material(0, iron);
+			check(!is_assumed(0) && !is_assumed(1), "model: a material chosen for every part should not be an assumed one");
+		}
 		check(
 			scene.get_objects()[0].parts[0].material_index == 0 && scene.get_objects()[0].parts[1].material_index == iron &&
 				scene.get_objects()[0].parts[1].name == "Bone",

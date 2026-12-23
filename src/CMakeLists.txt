@@ -74,6 +74,23 @@ if(XRSIM_BUILD_TESTS)
 		TIMEOUT 60
 	)
 
+	# Files that cannot be opened as a model: the simulator must say why, and not crash (a crash prints no reason). They need an OpenGL
+	# 4.5 display, because the Engine reads the files
+	set(TEST_MODELS_DIR ${CMAKE_CURRENT_BINARY_DIR}/test_models)
+	file(WRITE ${TEST_MODELS_DIR}/not_a_model.obj "This is a text\n")
+	add_test(NAME XRSim_Missing_Model_Test COMMAND XRSim --frames 1 --model ${TEST_MODELS_DIR}/missing.obj)
+	set_tests_properties(XRSim_Missing_Model_Test PROPERTIES
+		LABELS smoke
+		PASS_REGULAR_EXPRESSION "ERROR::MAIN::main. There is no file"
+		TIMEOUT 60
+	)
+	add_test(NAME XRSim_Invalid_Model_Test COMMAND XRSim --frames 1 --model ${TEST_MODELS_DIR}/not_a_model.obj)
+	set_tests_properties(XRSim_Invalid_Model_Test PROPERTIES
+		LABELS smoke
+		PASS_REGULAR_EXPRESSION "ERROR::MAIN::main. .*not_a_model.obj' is not a model"
+		TIMEOUT 60
+	)
+
 	# Self-test of the X-ray library: in the first frame, on the context of the window, it computes the X-ray image of
 	# a cube of water and checks it and the state of OpenGL. It needs an OpenGL 4.5 display, like the smoke test
 	if(XRSIM_BUILD_XRAY)
@@ -92,6 +109,30 @@ if(XRSIM_BUILD_TESTS)
 		set_tests_properties(XRSim_Xray_View_Test PROPERTIES
 			LABELS smoke
 			PASS_REGULAR_EXPRESSION "SUCCESS::SIMULATOR_GUI::run_single_view_test"
+			FAIL_REGULAR_EXPRESSION "[[]ERROR"
+			TIMEOUT 300
+		)
+
+		# Test of the model files: after the first image, it writes a file with two closed spheres of two materials, opens it, and checks
+		# the X-ray image against the law of Beer-Lambert, also after a change of a material and of the position, and the deletion; the
+		# same check must fail with a file that has only one of the spheres
+		add_test(NAME XRSim_Model_File_Test COMMAND XRSim --frames 3 --model-test)
+		set_tests_properties(XRSim_Model_File_Test PROPERTIES
+			LABELS smoke
+			PASS_REGULAR_EXPRESSION "SUCCESS::SIMULATOR_GUI::run_model_file_test"
+			FAIL_REGULAR_EXPRESSION "[[]ERROR"
+			TIMEOUT 300
+		)
+
+		# Test of the options --model and --model-unit: a box of 3 by 4 by 5 cm without its lid. The size must be right, and a warning
+		# must say that its surface is not closed (10 triangles and 4 open edges)
+		file(WRITE ${TEST_MODELS_DIR}/open_box.obj
+			"v 0 0 0\nv 3 0 0\nv 3 4 0\nv 0 4 0\nv 0 0 5\nv 3 0 5\nv 3 4 5\nv 0 4 5\n"
+			"f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 1 5 8 4\n")
+		add_test(NAME XRSim_Open_Model_Test COMMAND XRSim --frames 2 --model ${TEST_MODELS_DIR}/open_box.obj --model-unit cm)
+		set_tests_properties(XRSim_Open_Model_Test PROPERTIES
+			LABELS smoke
+			PASS_REGULAR_EXPRESSION "1 part, 10 triangles, 3 by 4 by 5 cm.*its surface is not closed .4 open edges"
 			FAIL_REGULAR_EXPRESSION "[[]ERROR"
 			TIMEOUT 300
 		)
