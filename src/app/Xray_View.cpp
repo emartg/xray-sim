@@ -215,7 +215,7 @@ std::string Xray_View::add_object_mesh(Gvxr_Adapter& target, std::size_t object_
 	const Xray_Mesh     mesh        = scene->make_xray_local_mesh(object_index);
 	scene_ms += get_milliseconds_since(scene_start);
 
-	Applied_Object applied{ object.id, 0, object.material_index, scene->get_xray_transform(object_index) };
+	Applied_Object applied{ object.id, 0, object.parts.front().material_index, scene->get_xray_transform(object_index) };
 	std::string    reason = target.add_mesh(mesh, applied.mesh_id);
 	if (reason.empty())
 		reason = target.set_mesh_transform(applied.mesh_id, applied.transform);
@@ -279,14 +279,13 @@ void Xray_View::update_scene()
 			continue;
 		}
 
-		if (objects[i].material_index != applied->material_index)
+		const std::size_t material_index = objects[i].parts.front().material_index;
+		if (material_index != applied->material_index)
 		{
-			error = adapter->set_mesh_material(
-				applied->mesh_id,
-				materials[objects[i].material_index < materials.size() ? objects[i].material_index : 0].xray);
+			error = adapter->set_mesh_material(applied->mesh_id, materials[material_index].xray);
 			if (error.empty())
 			{
-				applied->material_index = objects[i].material_index;
+				applied->material_index = material_index;
 				is_changed              = true;
 			}
 		}

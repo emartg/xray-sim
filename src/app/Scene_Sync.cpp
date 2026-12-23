@@ -24,7 +24,7 @@ Scene_Sync::Scene_Sync(std::shared_ptr<Scene> scene) : scene{ std::move(scene) }
 // ----------------------
 Scene_Sync::Object_Node Scene_Sync::make_object_node(const Scene_Object& object, std::uint32_t node_id)
 {
-	return Object_Node{ object.id, node_id, object.material_index, object.position, object.rotation, object.scale };
+	return Object_Node{ object.id, node_id, object.parts.front().material_index, Scene::make_geometry_transform(object) };
 }
 
 // Public Methods
@@ -94,26 +94,23 @@ void Scene_Sync::update()
 			continue;
 		const Scene_Object& object = scene->get_objects()[*object_index];
 
-		if (object.material_index != state.material_index && object.material_index < materials.size())
+		const std::size_t material_index = object.parts.front().material_index;
+		if (material_index != state.material_index)
 		{
-			Scene_Builder::set_node_colour(*node, materials[object.material_index].albedo);
-			state.material_index = object.material_index;
+			Scene_Builder::set_node_colour(*node, materials[material_index].albedo);
+			state.material_index = material_index;
 		}
-		if (object.position != state.position)
-		{
-			node->set_position(glm::vec3{ object.position[0], object.position[1], object.position[2] });
-			state.position = object.position;
-		}
-		if (object.rotation != state.rotation)
+
+		const Geometry_Transform transform = Scene::make_geometry_transform(object);
+		if (transform.position != state.transform.position)
+			node->set_position(glm::vec3{ transform.position[0], transform.position[1], transform.position[2] });
+		if (transform.rotation != state.transform.rotation)
 		{ // the angles are set as the constructor of the node took them: Euler angles in degrees
-			node->set_rotation_in_euler_angles(glm::vec3{ object.rotation[0], object.rotation[1], object.rotation[2] });
-			state.rotation = object.rotation;
+			node->set_rotation_in_euler_angles(glm::vec3{ transform.rotation[0], transform.rotation[1], transform.rotation[2] });
 		}
-		if (object.scale != state.scale)
-		{
-			node->set_scale(glm::vec3{ object.scale[0], object.scale[1], object.scale[2] });
-			state.scale = object.scale;
-		}
+		if (transform.scale != state.transform.scale)
+			node->set_scale(glm::vec3{ transform.scale[0], transform.scale[1], transform.scale[2] });
+		state.transform = transform;
 	}
 }
 

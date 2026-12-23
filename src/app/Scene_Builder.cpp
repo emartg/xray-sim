@@ -65,17 +65,17 @@ std::vector<std::uint32_t> Scene_Builder::build(const Scene& scene, Core* engine
 
 std::uint32_t Scene_Builder::add_object_node(const Scene_Object& object, Core* engine)
 {
-	const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
-	const Scene_Material&              material  = materials[object.material_index < materials.size() ? object.material_index : 0];
+	const Scene_Material&    material  = Scene_Material_Table::get_materials()[object.parts.front().material_index];
+	const Geometry_Transform transform = Scene::make_geometry_transform(object);
 
-	// the geometry and the transform of the scene (in centimetres, as the view is)
+	// the geometry, and what brings it to the scene (in centimetres, as the view is)
 	auto node = std::make_shared<Shape_Model>(
 		object.name,
 		object.shape.vertices,
 		object.shape.indices,
-		glm::vec3{ object.position[0], object.position[1], object.position[2] },
-		glm::quat{ glm::radians(glm::vec3{ object.rotation[0], object.rotation[1], object.rotation[2] }) },
-		glm::vec3{ object.scale[0], object.scale[1], object.scale[2] });
+		glm::vec3{ transform.position[0], transform.position[1], transform.position[2] },
+		glm::quat{ glm::radians(glm::vec3{ transform.rotation[0], transform.rotation[1], transform.rotation[2] }) },
+		glm::vec3{ transform.scale[0], transform.scale[1], transform.scale[2] });
 	set_node_colour(*node, material.albedo);
 	node->set_name(String_Utils::generate_id_prefixed_name(node));
 
