@@ -676,7 +676,7 @@ void Simulator_Gui::run_scene_change_test()
 	const double      cube_while_stopped = xray_view->get_transmission_at(cube_x, cube_y + 5.0f);
 	const std::string problem            = xray_view->get_geometry_problem();
 	std::cout << "[INFO::SIMULATOR_GUI::run_scene_change_test] with the sphere on the detector plate: '" << problem << "'" << std::endl;
-	if (problem.empty() || cube_while_stopped != cube_moved)
+	if (problem.find("in front of the detector") == std::string::npos || cube_while_stopped != cube_moved)
 	{
 		fail("The sphere around the detector was not refused, or the last image did not stay");
 		return;

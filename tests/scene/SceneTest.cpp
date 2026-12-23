@@ -3,8 +3,8 @@
  * This file is the test of the scene library: the shapes (closed surfaces with outward triangles and the volume they
  * should have), the table of materials, the default scene with its conversion to X-ray meshes (the units and the
  * transforms), the identifiers of the objects, the changes that the panel makes (a material, a transform, and a removal), and the
- * bounds, with the objects that are not in front of the source. It needs no OpenGL context. It returns an error code if a check
- * fails, and prints each failure with the format of the Engine's messages.
+ * bounds, with the objects that are not in front of the source or of the detector. It needs no OpenGL context. It returns an error code if
+ * a check fails, and prints each failure with the format of the Engine's messages.
  */
 
 #include <algorithm>
@@ -365,26 +365,6 @@ namespace
 		check(
 			single.find_object_around_point({ 0.0f, 0.0f, 0.0f })->name == object.name,
 			"bounds: the object found should be the one around the point");
-
-		// a rectangle (the detector plate) touches the sphere through its inside, its edge, or its corner, not only through its centre
-		single.set_object_scale(0, { 1.0f, 1.0f, 1.0f }); // radius 4 cm at the origin
-		const std::array<float, 3> right{ 1.0f, 0.0f, 0.0f };
-		const std::array<float, 3> up{ 0.0f, 1.0f, 0.0f };
-		check(
-			single.find_object_touching_rectangle({ 0.0f, 0.0f, 3.0f }, right, up, 1.0f, 1.0f) != nullptr,
-			"bounds: a plate through the sphere touches it");
-		check(
-			single.find_object_touching_rectangle({ 0.0f, 0.0f, 4.5f }, right, up, 20.0f, 10.0f) == nullptr,
-			"bounds: a plate in front of the sphere does not touch it");
-		check(
-			single.find_object_touching_rectangle({ 20.0f, 0.0f, 0.0f }, right, up, 17.0f, 5.0f) != nullptr,
-			"bounds: a plate whose centre is outside of the sphere touches it with its side");
-		check(
-			single.find_object_touching_rectangle({ 20.0f, 0.0f, 0.0f }, right, up, 15.0f, 5.0f) == nullptr,
-			"bounds: a plate that stops short of the sphere does not touch it");
-		check(
-			single.find_object_touching_rectangle({ 6.0f, 6.0f, 0.0f }, right, up, 3.5f, 3.5f) != nullptr,
-			"bounds: a plate touches the sphere with its corner");
 	}
 
 	// Checks the bounds of long, flat, and turned objects, which a sphere would fit badly
@@ -398,22 +378,22 @@ namespace
 		Scene scene;
 		scene.add_object(body);
 
-		// the source 40 cm in front of its centre, and a detector of 43 by 43 cm, 20 cm behind it: the sphere of the body has a radius of
-		// 95 cm, so both would be refused with the sphere alone
-		const std::array<float, 3> right{ 1.0f, 0.0f, 0.0f }, up{ 0.0f, 1.0f, 0.0f };
+		// the source 40 cm in front of its centre, and a detector 20 cm behind it: the sphere of the body has a radius of 95 cm, so both
+		// would be refused with the sphere alone
+		const std::array<float, 3> to_source{ 0.0f, 0.0f, -1.0f };
 		check(!scene.find_object_around_point({ 0.0f, 0.0f, -40.0f }), "box: a source 40 cm in front of a body should be accepted");
 		check(
-			!scene.find_object_touching_rectangle({ 0.0f, 0.0f, 20.0f }, right, up, 21.5f, 21.5f),
+			!scene.find_object_not_in_front({ 0.0f, 0.0f, 20.0f }, to_source, 0.0f),
 			"box: a detector 20 cm behind the centre of a body should be accepted");
 		check(scene.find_object_around_point({ 24.9f, 89.9f, -14.9f }) != nullptr, "box: a point just inside a corner should be found");
 		check(!scene.find_object_around_point({ 25.1f, 0.0f, 0.0f }), "box: a point just outside of the side should not be found");
 		check(!scene.find_object_around_point({ 0.0f, 90.1f, 0.0f }), "box: a point just above should not be found");
 		check(
-			scene.find_object_touching_rectangle({ 0.0f, 0.0f, 14.9f }, right, up, 21.5f, 21.5f) != nullptr,
-			"box: a detector just inside the back should touch it");
+			scene.find_object_not_in_front({ 0.0f, 0.0f, 14.9f }, to_source, 0.0f) != nullptr,
+			"box: a detector just inside the back should be refused");
 		check(
-			!scene.find_object_touching_rectangle({ 0.0f, 0.0f, 15.1f }, right, up, 21.5f, 21.5f),
-			"box: a detector just behind the back should not touch it");
+			!scene.find_object_not_in_front({ 0.0f, 0.0f, 15.1f }, to_source, 0.0f),
+			"box: a detector just behind the back should be accepted");
 
 		// lying down (a quarter of a turn about x): the height is along z now
 		scene.set_object_rotation(0, { 90.0f, 0.0f, 0.0f });
@@ -442,39 +422,15 @@ namespace
 		return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 	}
 
-	// Returns the point of a box (its centre, its axes, and its half sizes) that is the closest to a point
-	Point closest_point_of_box(const Point& point, const Point& centre, const std::array<Point, 3>& axes, const Point& half_size)
-	{
-		const Point offset{ point[0] - centre[0], point[1] - centre[1], point[2] - centre[2] };
-		Point       closest = centre;
-		for (std::size_t i = 0; i < 3; ++i)
-		{
-			const double along = std::clamp(dot(offset, axes[i]), -half_size[i], half_size[i]);
-			for (std::size_t k = 0; k < 3; ++k) closest[k] += along * axes[i][k];
-		}
-		return closest;
-	}
-
-	// Returns how far the points of a box reach from its centre along a direction (a unit vector)
-	double reach_of_box(const Point& direction, const std::array<Point, 3>& axes, const Point& half_size)
-	{
-		return half_size[0] * std::abs(dot(axes[0], direction)) + half_size[1] * std::abs(dot(axes[1], direction)) +
-			half_size[2] * std::abs(dot(axes[2], direction));
-	}
-
-	// Compares the two checks with another method, on many turned boxes. The one of the source: the coordinates of the point along the axes
-	// of the box. The one of the detector plate: going back and forth between the closest points of the plate and of the box comes nearer
-	// and nearer to the two points that are the closest to each other. They touch if the distance falls to zero, and they are apart if a
-	// plane across the line between the two points has the plate on one side and the box on the other, 0.01 mm away or more. A case in
-	// which neither is reached (the two almost touch) is left out
-	void test_checks_against_distances()
+	// Compares the check of the source with another method, on many turned boxes: the coordinates of the point along the axes of the box
+	void test_points_in_boxes()
 	{
 		std::mt19937 generator{ 20261221 }; // its numbers are the same with every compiler, unlike the ones of the distributions
 		const auto   pick = [&generator](double lower, double upper) {
 			return lower + (upper - lower) * (generator() / 4294967295.0);
 		};
 
-		int touching{ 0 }, apart{ 0 }, wrong{ 0 }, inside{ 0 }, wrong_points{ 0 };
+		int inside{ 0 }, wrong_points{ 0 };
 		for (int i = 0; i < 4000; ++i)
 		{
 			Scene_Object object;
@@ -508,64 +464,12 @@ namespace
 				++inside;
 			if (std::abs(margin) > 0.001 && is_point_found != (margin > 0.0))
 				++wrong_points;
-
-			// a plate at the origin, turned about y and then rolled
-			const double yaw = pick(-3.1, 3.1), roll = pick(-3.1, 3.1);
-			const Point  side{ std::cos(yaw), 0.0, -std::sin(yaw) }, y_axis{ 0.0, 1.0, 0.0 };
-			Point        right, up;
-			for (std::size_t k = 0; k < 3; ++k)
-			{
-				right[k] = std::cos(roll) * side[k] + std::sin(roll) * y_axis[k];
-				up[k]    = -std::sin(roll) * side[k] + std::cos(roll) * y_axis[k];
-			}
-			const std::array<Point, 3> plate_axes{ right, up, Point{ 0.0, 0.0, 0.0 } };
-			const Point                plate_half_size{ pick(0.2, 4), pick(0.2, 4), 0.0 };
-
-			Point on_plate{ 0.0, 0.0, 0.0 };
-			bool  is_touching{ false }, is_apart{ false };
-			for (int step = 0; step < 20000 && !is_touching && !is_apart; ++step)
-			{
-				const Point on_box = closest_point_of_box(on_plate, centre, axes, half_size);
-				on_plate           = closest_point_of_box(on_box, { 0.0, 0.0, 0.0 }, plate_axes, plate_half_size);
-				const Point  gap{ on_box[0] - on_plate[0], on_box[1] - on_plate[1], on_box[2] - on_plate[2] };
-				const double distance = std::sqrt(dot(gap, gap));
-				is_touching           = distance < 1e-6;
-				if (!is_touching)
-				{ // the plate is at the origin, so its side of the plane is its reach
-					const Point direction{ gap[0] / distance, gap[1] / distance, gap[2] / distance };
-					is_apart = dot(centre, direction) - reach_of_box(direction, axes, half_size) -
-							reach_of_box(direction, plate_axes, plate_half_size) >
-						0.001;
-				}
-			}
-			if (!is_touching && !is_apart)
-				continue;
-
-			const auto to_floats = [](const Point& point) {
-				return std::array<float, 3>{ static_cast<float>(point[0]), static_cast<float>(point[1]), static_cast<float>(point[2]) };
-			};
-			const bool is_found = scene.find_object_touching_rectangle(
-									  { 0.0f, 0.0f, 0.0f },
-									  to_floats(right),
-									  to_floats(up),
-									  static_cast<float>(plate_half_size[0]),
-									  static_cast<float>(plate_half_size[1])) != nullptr;
-			++(is_touching ? touching : apart);
-			if (is_found != is_touching)
-				++wrong;
 		}
 		check(inside > 200 && inside < 3000, "points: there should be many cases of each kind, not " + std::to_string(inside) + " inside");
 		check(wrong_points == 0, "points: " + std::to_string(wrong_points) + " of 4000 differ from their place in the box");
-		check(
-			touching > 500 && apart > 500 && touching + apart > 3800,
-			"plates: there should be many cases of each kind, and few left out: " + std::to_string(touching) + " touch, " +
-				std::to_string(apart) + " are apart");
-		check(
-			wrong == 0,
-			"plates: " + std::to_string(wrong) + " of " + std::to_string(touching + apart) + " cases differ from the other method");
 	}
 
-	// Checks which objects are wholly in front of the source along the beam
+	// Checks which objects are wholly in front of the source along the beam, and in front of the detector
 	void test_objects_in_front()
 	{
 		using Vector = std::array<float, 3>;
@@ -619,6 +523,19 @@ namespace
 			!single.find_object_not_in_front({ -5.0f * diagonal, -5.0f * diagonal, -5.0f * diagonal }, { diagonal, diagonal, diagonal }),
 			"front: a sphere should start at its surface, not at the corner of its box");
 
+		// the detector, with the opposite direction: an object can lie on it, but not reach behind it, wherever it is beside the axis
+		const Vector to_source{ 0.0f, 0.0f, -1.0f };
+		check(
+			!single.find_object_not_in_front({ 0.0f, 0.0f, 4.0f }, to_source, 0.0f),
+			"front: a sphere should be accepted on the detector");
+		check(
+			single.find_object_not_in_front({ 0.0f, 0.0f, 3.99f }, to_source, 0.0f) != nullptr &&
+				single.find_object_not_in_front({ 100.0f, 0.0f, 3.99f }, to_source, 0.0f) != nullptr,
+			"front: a sphere that reaches behind the plane of the detector should be found");
+		check(
+			single.find_object_not_in_front({ 0.0f, 0.0f, -50.0f }, to_source, 0.0f) != nullptr,
+			"front: a sphere wholly behind the detector should be found");
+
 		// a shape away from its origin: the pyramid goes from its apex at the origin to its base at z = 1
 		Scene_Object far_from_origin;
 		far_from_origin.shape = Shape_Factory::make_pyramid();
@@ -666,10 +583,12 @@ namespace
 					along += (static_cast<double>(positions[j + k]) / Scene::MILLIMETRES_PER_UNIT - source[k]) * direction[k];
 				start = std::min(start, along);
 			}
-			const double margin = start - Scene::MIN_DISTANCE_IN_FRONT;
+			// half of the cases with the distance of the source, and the other half with the one of the detector
+			const float  min_distance = i / 4 % 2 == 0 ? Scene::MIN_DISTANCE_IN_FRONT : 0.0f;
+			const double margin       = start - min_distance;
 			if (std::abs(margin) < 0.001) // almost at the limit
 				continue;
-			const bool is_found = turned.find_object_not_in_front(source, direction) != nullptr;
+			const bool is_found = turned.find_object_not_in_front(source, direction, min_distance) != nullptr;
 			++(margin > 0.0 ? in_front : not_in_front);
 			if (margin < 0.0 && !is_found)
 				++missed;
@@ -693,7 +612,7 @@ int main()
 	test_object_identifiers();
 	test_scene_transforms();
 	test_object_bounds();
-	test_checks_against_distances();
+	test_points_in_boxes();
 	test_objects_in_front();
 
 	if (failures != 0)
