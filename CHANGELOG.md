@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A scene whose last object was deleted showed an error of the X-ray library in the `X-ray` window. It now says that there are no objects, and the last image is no longer shown.
 - An object behind the source, along the beam, could give a wrong X-ray image without a message, because gVirtualXRay projects each vertex along the line through the source, on both sides of it: with an object partly behind the source the whole image was wrong, and an object wholly behind it took its thickness away from the objects of the same material in front, which could disappear from the image. Such a setup is now refused like a source inside an object: the `X-ray` window says which object is not wholly in front of the source, and the last image stays (`Scene::find_object_not_in_front`, with the bounds of the object).
+- An object that covered the whole detector looked too bright, because the grey values were relative to the brightest pixel of the image, which is attenuated too in that case: a thickness of water, for example, could be shown white. They are now relative to the value of the beam without objects, which comes with each image (`Xray_Image::beam_value`, the energy of the photons that reach a pixel, in MeV). `Xray_Display::find_reference_value` is removed. The images in which a part of the detector is free do not change.
 
 ## [0.2.0] - 2026-12-18
 

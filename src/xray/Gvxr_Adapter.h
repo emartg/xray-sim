@@ -81,8 +81,8 @@ public:
 	// the next calls are measured alone. The number of meshes and the times of the last image are kept
 	void reset_timings();
 
-	// Computes the X-ray image of the meshes. The state of OpenGL (framebuffers, viewport, program, vertex array,
-	// buffers, textures, and the depth, blend, cull, and scissor settings) is the same before and after the call.
+	// Computes the X-ray image of the meshes, with the value that the beam has without them. The state of OpenGL (framebuffers, viewport,
+	// program, vertex array, buffers, textures, and the depth, blend, cull, and scissor settings) is the same before and after the call.
 	// Returns an empty string if it succeeds, or the reason of the failure
 	std::string compute_image(Xray_Image& image);
 

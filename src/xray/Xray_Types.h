@@ -70,4 +70,5 @@ struct Xray_Image
 	unsigned int       width{ 0 };
 	unsigned int       height{ 0 };
 	std::vector<float> pixels;
+	float              beam_value{ 0.0f }; // the value of a pixel that the beam reaches without crossing any object
 };

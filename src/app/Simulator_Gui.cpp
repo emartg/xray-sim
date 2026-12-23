@@ -159,9 +159,10 @@ namespace
 		const std::array<float, 16> translation{ 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,  1.0f, 0.0f, 0.0f,
 												 0.0f, 0.0f, 1.0f, 0.0f, 30.0f, 0.0f, 0.0f, 1.0f };
 
-		Xray_Beam changed_beam       = beam;
-		changed_beam.energy          = 60.0;
-		changed_beam.source_position = { 0.0, 0.0, -1200.0 };
+		Xray_Beam changed_beam         = beam;
+		changed_beam.energy            = 60.0;
+		changed_beam.photons_per_pixel = 500.0;
+		changed_beam.source_position   = { 0.0, 0.0, -1200.0 };
 
 		Xray_Detector changed_detector = detector;
 		changed_detector.position      = { 0.0, 0.0, 600.0 };
@@ -301,8 +302,16 @@ namespace
 			fresh_resized.width != resized.width || fresh_resized.height != resized.height)
 			return "The image of the new number of pixels has the wrong size";
 
-		const float beam_value       = *std::max_element(fresh.pixels.begin(), fresh.pixels.end());
-		const float first_beam_value = *std::max_element(first.pixels.begin(), first.pixels.end());
+		// the value of the beam is the one of the pixels beside the cube, for each energy and number of photons
+		const float beam_value       = fresh.beam_value;
+		const float first_beam_value = first.beam_value;
+		for (const Xray_Image* image : { &first, &updated, &resized, &fresh })
+		{
+			const float brightest = *std::max_element(image->pixels.begin(), image->pixels.end());
+			if (!(image->beam_value > 0.0f) || !(std::abs(brightest - image->beam_value) <= 1.0e-3f * image->beam_value))
+				return "The value of the beam is " + std::to_string(image->beam_value) + ", and the one of the pixels beside the cube is " +
+					std::to_string(brightest);
+		}
 		std::cout << "[INFO::SIMULATOR_GUI::run_xray_self_test] the changes in place differ from a new adapter by "
 				  << largest_difference(updated, fresh) << " (the unattenuated beam is " << beam_value
 				  << "), and the change of the material and of the transform changes the first image by "
@@ -1445,12 +1454,12 @@ void Simulator_Gui::run_xray_self_test()
 							   mean_of_block(image, 120, 120, 8)) /
 		4.0;
 	const double behind_cube = mean_of_block(image, 60, 60, 8);
-	if (!(background > 0.0))
+	if (!(background > 0.0) || !(std::abs(background - image.beam_value) <= 1.0e-3 * image.beam_value))
 	{
-		fail("The background of the image is empty");
+		fail("The background of the image is " + std::to_string(background) + ", not the beam (" + std::to_string(image.beam_value) + ")");
 		return;
 	}
-	const double transmission = behind_cube / background;
+	const double transmission = behind_cube / image.beam_value;
 	std::cout << "[INFO::SIMULATOR_GUI::run_xray_self_test] gVirtualXRay " << Gvxr_Adapter::get_version() << ": background " << background
 			  << ", behind the cube " << behind_cube << ", transmission " << transmission << " (expected 0.159)" << std::endl;
 	if (!(std::abs(transmission - EXPECTED_TRANSMISSION) < 0.03 * EXPECTED_TRANSMISSION))

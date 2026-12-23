@@ -10,22 +10,11 @@
 
 namespace Xray_Display
 {
-	float find_reference_value(const Xray_Image& image)
+	float get_transmission(float value, float beam_value)
 	{
-		float reference{ 0.0f };
-		for (const float value : image.pixels)
-		{
-			if (std::isfinite(value) && value > reference)
-				reference = value;
-		}
-		return reference;
-	}
-
-	float get_transmission(float value, float reference)
-	{
-		if (!(reference > 0.0f) || !std::isfinite(value) || !(value > 0.0f))
+		if (!(beam_value > 0.0f) || !std::isfinite(value) || !(value > 0.0f))
 			return 0.0f;
-		return std::min(value / reference, 1.0f);
+		return std::min(value / beam_value, 1.0f);
 	}
 
 	std::uint8_t get_grey_value(float transmission, const Xray_Display_Settings& settings)
@@ -43,11 +32,11 @@ namespace Xray_Display
 		return static_cast<std::uint8_t>(std::lround(grey * 255.0f));
 	}
 
-	std::vector<std::uint8_t> convert_to_grey(const Xray_Image& image, float reference, const Xray_Display_Settings& settings)
+	std::vector<std::uint8_t> convert_to_grey(const Xray_Image& image, const Xray_Display_Settings& settings)
 	{
 		std::vector<std::uint8_t> grey;
 		grey.reserve(image.pixels.size());
-		for (const float value : image.pixels) grey.push_back(get_grey_value(get_transmission(value, reference), settings));
+		for (const float value : image.pixels) grey.push_back(get_grey_value(get_transmission(value, image.beam_value), settings));
 		return grey;
 	}
 } // namespace Xray_Display

@@ -325,11 +325,10 @@ void Xray_View::update_scene()
 
 double Xray_View::measure_difference_with_new_adapter()
 {
-	if (!is_image_valid || !(reference > 0.0f))
+	if (!is_image_valid || !(image.beam_value > 0.0f))
 		return -1.0;
 
-	const Xray_Image in_place_image     = image;
-	const float      in_place_reference = reference;
+	const Xray_Image in_place_image = image;
 	apply_setup(true);
 	if (!is_image_valid || image.pixels.size() != in_place_image.pixels.size())
 		return -1.0;
@@ -337,7 +336,7 @@ double Xray_View::measure_difference_with_new_adapter()
 	float largest_difference{ 0.0f };
 	for (std::size_t i = 0; i < image.pixels.size(); ++i)
 		largest_difference = std::max(largest_difference, std::abs(in_place_image.pixels[i] - image.pixels[i]));
-	return static_cast<double>(largest_difference) / in_place_reference;
+	return static_cast<double>(largest_difference) / in_place_image.beam_value;
 }
 
 std::string Xray_View::find_geometry_problem(const Xray_Setup& setup_to_check) const
@@ -408,7 +407,6 @@ void Xray_View::compute()
 		std::reverse(first, first + image.width);
 	}
 
-	reference        = Xray_Display::find_reference_value(image);
 	mirror_ms        = get_milliseconds_since(mirror_start);
 	is_texture_dirty = true;
 	if (is_console_output_enabled)
@@ -447,7 +445,7 @@ void Xray_View::update_texture()
 	const double creation_ms = get_milliseconds_since(creation_start);
 
 	const auto                      grey_start = std::chrono::steady_clock::now();
-	const std::vector<std::uint8_t> grey       = Xray_Display::convert_to_grey(image, reference, display_settings);
+	const std::vector<std::uint8_t> grey       = Xray_Display::convert_to_grey(image, display_settings);
 	grey_ms                                    = get_milliseconds_since(grey_start);
 
 	// the rows are tightly packed (one byte per pixel), whatever the width
@@ -860,7 +858,7 @@ double Xray_View::get_transmission_at(const std::array<float, 3>& point) const
 	double sum{ 0.0 };
 	for (int j = centre_y - 1; j <= centre_y + 1; ++j)
 		for (int i = centre_x - 1; i <= centre_x + 1; ++i) sum += image.pixels[static_cast<std::size_t>(j) * image.width + i];
-	return sum / 9.0 / reference;
+	return sum / 9.0 / image.beam_value;
 }
 
 std::string Xray_View::check_current_image(double& water_transmission, double& iron_transmission) const
@@ -870,7 +868,7 @@ std::string Xray_View::check_current_image(double& water_transmission, double& i
 
 	if (!error.empty() || !is_image_valid)
 		return "There is no valid image: " + error;
-	if (!(reference > 0.0f))
+	if (!(image.beam_value > 0.0f))
 		return "The image has no beam";
 	if (!std::all_of(image.pixels.begin(), image.pixels.end(), [](float value) { return std::isfinite(value) && value >= 0.0f; }))
 		return "The image has negative or non-finite values";
@@ -881,7 +879,7 @@ std::string Xray_View::check_current_image(double& water_transmission, double& i
 									 std::size_t{ image.width - 1 },
 									 std::size_t{ image.pixels.size() - image.width },
 									 std::size_t{ image.pixels.size() - 1 } })
-		corner_transmission = std::min(corner_transmission, static_cast<double>(image.pixels[index]) / reference);
+		corner_transmission = std::min(corner_transmission, static_cast<double>(image.pixels[index]) / image.beam_value);
 	std::cout << "[INFO::XRAY_VIEW::check_image] lowest transmission in the corners: " << corner_transmission << std::endl;
 	if (corner_transmission < 0.9)
 		return "The corners of the image are attenuated (transmission " + std::to_string(corner_transmission) + ")";
@@ -964,6 +962,29 @@ void Xray_View::check_image()
 		}
 	}
 
+	// a detector of 32 by 32 mm wholly in the shadow of the water sphere (12 cm wide on it): no pixel gets the whole beam, and the
+	// sphere is as dark as in the first image, because the image is relative to the beam and not to its brightest pixel
+	const auto water_sphere = std::ranges::find(scene->get_objects(), "Water Sphere", &Scene_Object::name);
+	if (water_sphere != scene->get_objects().end())
+	{
+		setup = original;
+		setup.aim_at(water_sphere->position);
+		setup.width_in_pixels  = 64;
+		setup.height_in_pixels = 64;
+		setup.pixel_size       = 0.5f;
+		apply_setup();
+		const double covered = is_image_valid ? get_transmission_at(water_sphere->position) : -1.0;
+		const double brightest =
+			is_image_valid ? static_cast<double>(*std::max_element(image.pixels.begin(), image.pixels.end())) / image.beam_value : -1.0;
+		std::cout << "[INFO::XRAY_VIEW::check_image] with the detector in the shadow of the water sphere: transmission " << covered
+				  << " (in the first image " << water << "), brightest pixel " << brightest << std::endl;
+		if (!is_image_valid || !(std::abs(covered - water) <= 0.03 * water) || !(brightest < 0.5))
+		{
+			fail("An object that covers the whole detector is not as dark as in the first image");
+			return;
+		}
+	}
+
 	// another geometry and another detector: the adapter is resized in place, the image has the new size, and the shadows are where
 	// the new magnification puts them
 	setup                          = original;
@@ -1004,9 +1025,9 @@ void Xray_View::check_image()
 			resized_difference = std::max(resized_difference, std::abs(resized_image.pixels[i] - image.pixels[i]));
 		std::cout
 			<< "[INFO::XRAY_VIEW::check_image] the image resized in place to 128 by 64 pixels differs from the one of a new adapter by "
-			<< resized_difference << " (the unattenuated beam is " << reference << ")" << std::endl;
+			<< resized_difference << " (the unattenuated beam is " << image.beam_value << ")" << std::endl;
 		if (was_updated_in_place || !is_image_valid || resized_image.pixels.size() != image.pixels.size() ||
-			!(resized_difference <= 1.0e-3f * reference))
+			!(resized_difference <= 1.0e-3f * image.beam_value))
 		{
 			fail("The image resized in place is not the one of a new adapter");
 			return;
@@ -1055,8 +1076,8 @@ void Xray_View::check_image()
 	for (std::size_t i = 0; i < image.pixels.size(); ++i)
 		largest_difference = std::max(largest_difference, std::abs(in_place_image.pixels[i] - image.pixels[i]));
 	std::cout << "[INFO::XRAY_VIEW::check_image] the image updated in place differs from the one of a new adapter by " << largest_difference
-			  << " (the unattenuated beam is " << reference << ")" << std::endl;
-	if (!(largest_difference <= 1.0e-3f * reference))
+			  << " (the unattenuated beam is " << image.beam_value << ")" << std::endl;
+	if (!(largest_difference <= 1.0e-3f * image.beam_value))
 	{
 		fail("The image updated in place is not the one of a new adapter");
 		return;
