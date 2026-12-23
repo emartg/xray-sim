@@ -115,22 +115,18 @@ public:
 	// outside of the objects. The time does not depend on the number of vertices
 	const Scene_Object* find_object_around_point(const std::array<float, 3>& point) const;
 
-	// Returns the first object whose bounds touch a rectangle (the detector plate), or null if there is none: the rectangle meets both the
-	// box and the sphere of the object. The rectangle is given by its centre, two perpendicular unit vectors along its sides, and its
-	// half width and half height, in centimetres
-	const Scene_Object* find_object_touching_rectangle(
-		const std::array<float, 3>& centre,
-		const std::array<float, 3>& right,
-		const std::array<float, 3>& up,
-		float                       half_width,
-		float                       half_height) const;
-
-	// Returns the first object that is not wholly in front of a point (the source) along a direction (a unit vector, the one of the
-	// beam), or null if there is none: a part of its bounds is behind the plane through the point that is perpendicular to the direction,
-	// or less than MIN_DISTANCE_IN_FRONT in front of it. The X-ray library projects each vertex along the line through the source, on
-	// both sides of it: an object that is partly behind the source gives a wrong image, and one that is wholly behind it takes its
-	// thickness away from the objects of the same material in front
-	const Scene_Object* find_object_not_in_front(const std::array<float, 3>& point, const std::array<float, 3>& direction) const;
+	// Returns the first object that is not wholly in front of a plane, or null if there is none. The plane goes through the point, and the
+	// direction (a unit vector) is perpendicular to it and points to its front; a part of the bounds of the object found is less than
+	// the minimum distance, in centimetres, in front of the plane, or behind it. The X-ray library looks at neither end of the beam:
+	// - The source, with the direction of the beam: the library projects each vertex along the line through the source, on both sides of
+	//   it. An object that is partly behind the source gives a wrong image, and one that is wholly behind it takes its thickness away from
+	//   the objects of the same material in front
+	// - The detector, with the opposite direction and a minimum distance of 0, because an object can lie on it: the library adds the
+	//   thickness of an object behind the detector as if it were in front
+	const Scene_Object* find_object_not_in_front(
+		const std::array<float, 3>& point,
+		const std::array<float, 3>& direction,
+		float                       min_distance = MIN_DISTANCE_IN_FRONT) const;
 
 	// Getters
 	const std::vector<Scene_Object>& get_objects() const { return objects; }

@@ -120,40 +120,6 @@ namespace
 		bounds.radius    = local.radius * std::max({ scale.x, scale.y, scale.z });
 		return bounds;
 	}
-
-	// Returns whether two boxes have a point in common, each with its axes (unit vectors, one per column) and its half sizes, which can
-	// be zero (a rectangle). The offset goes from the centre of one to the centre of the other. Two boxes are apart if and only if their
-	// projections on some axis are apart, and it is enough to look at the axes of both and at the cross products of an axis of each
-	bool do_boxes_touch(
-		const glm::vec3& offset,
-		const glm::mat3& first_axes,
-		const glm::vec3& first_half_size,
-		const glm::mat3& second_axes,
-		const glm::vec3& second_half_size)
-	{
-		const auto are_apart_along = [&](const glm::vec3& axis) {
-			float reach{ 0.0f }; // how far the two boxes reach from their centres along the axis
-			for (int i = 0; i < 3; ++i)
-				reach += first_half_size[i] * std::abs(glm::dot(first_axes[i], axis)) +
-					second_half_size[i] * std::abs(glm::dot(second_axes[i], axis));
-			return std::abs(glm::dot(offset, axis)) >= reach;
-		};
-
-		constexpr float MIN_CROSS_LENGTH{ 1.0e-3f }; // the cross product of two parallel axes is no axis: theirs are looked at already
-		for (int i = 0; i < 3; ++i)
-		{
-			if (are_apart_along(first_axes[i]) || are_apart_along(second_axes[i]))
-				return false;
-			for (int j = 0; j < 3; ++j)
-			{
-				const glm::vec3 cross  = glm::cross(first_axes[i], second_axes[j]);
-				const float     length = glm::length(cross);
-				if (length > MIN_CROSS_LENGTH && are_apart_along(cross / length))
-					return false;
-			}
-		}
-		return true;
-	}
 } // namespace
 
 // Public Static Methods
@@ -330,34 +296,8 @@ const Scene_Object* Scene::find_object_around_point(const std::array<float, 3>& 
 	return nullptr;
 }
 
-const Scene_Object* Scene::find_object_touching_rectangle(
-	const std::array<float, 3>& centre,
-	const std::array<float, 3>& right,
-	const std::array<float, 3>& up,
-	float                       half_width,
-	float                       half_height) const
-{
-	const glm::vec3 rectangle_centre{ centre[0], centre[1], centre[2] };
-	const glm::vec3 right_vector{ right[0], right[1], right[2] };
-	const glm::vec3 up_vector{ up[0], up[1], up[2] };
-	const glm::mat3 rectangle_axes{ right_vector, up_vector, glm::cross(right_vector, up_vector) };
-	const glm::vec3 rectangle_half_size{ half_width, half_height, 0.0f };
-	for (const Scene_Object& object : objects)
-	{
-		// the point of the rectangle that is the closest to the centre of the sphere: its coordinates along the sides, within the sides
-		const World_Bounds bounds      = make_world_bounds(object);
-		const glm::vec3    offset      = bounds.centre - rectangle_centre;
-		const float        along_right = std::clamp(glm::dot(offset, right_vector), -half_width, half_width);
-		const float        along_up    = std::clamp(glm::dot(offset, up_vector), -half_height, half_height);
-		const glm::vec3    closest     = rectangle_centre + right_vector * along_right + up_vector * along_up;
-		if (glm::length(bounds.centre - closest) < bounds.radius &&
-			do_boxes_touch(offset, rectangle_axes, rectangle_half_size, bounds.axes, bounds.half_size))
-			return &object;
-	}
-	return nullptr;
-}
-
-const Scene_Object* Scene::find_object_not_in_front(const std::array<float, 3>& point, const std::array<float, 3>& direction) const
+const Scene_Object*
+Scene::find_object_not_in_front(const std::array<float, 3>& point, const std::array<float, 3>& direction, float min_distance) const
 {
 	const glm::vec3 origin{ point[0], point[1], point[2] };
 	const glm::vec3 axis{ direction[0], direction[1], direction[2] };
@@ -368,7 +308,7 @@ const Scene_Object* Scene::find_object_not_in_front(const std::array<float, 3>& 
 		float              box_reach{ 0.0f };
 		for (int i = 0; i < 3; ++i) box_reach += bounds.half_size[i] * std::abs(glm::dot(bounds.axes[i], axis));
 		const float start = glm::dot(bounds.centre - origin, axis) - std::min(box_reach, bounds.radius);
-		if (start < MIN_DISTANCE_IN_FRONT)
+		if (start < min_distance)
 			return &object;
 	}
 	return nullptr;

@@ -344,25 +344,21 @@ std::string Xray_View::find_geometry_problem(const Xray_Setup& setup_to_check) c
 	if (!scene)
 		return "";
 
-	// the source, the objects in front of it, and the whole detector plate, which follows the beam
-	const Scene_Object* source_object = scene->find_object_around_point(setup_to_check.source_position);
+	const std::array<float, 3> direction     = setup_to_check.get_direction();
+	const Scene_Object*        source_object = scene->find_object_around_point(setup_to_check.source_position);
 	if (source_object)
 		return "the source is inside '" + source_object->name + "'";
 
 	// the library also projects what is behind the source, which spoils the image of what is in front
-	const Scene_Object* behind_object = scene->find_object_not_in_front(setup_to_check.source_position, setup_to_check.get_direction());
+	const Scene_Object* behind_object = scene->find_object_not_in_front(setup_to_check.source_position, direction);
 	if (behind_object)
 		return "'" + behind_object->name + "' is not wholly in front of the source";
 
-	const std::array<float, 2> size            = setup_to_check.get_detector_size();
-	const Scene_Object*        detector_object = scene->find_object_touching_rectangle(
-		setup_to_check.get_detector_position(),
-		setup_to_check.get_detector_right(),
-		setup_to_check.get_detector_up(),
-		size[0] / 2.0f,
-		size[1] / 2.0f);
+	// and it counts what is behind the detector, which follows the beam, as if it were in front. An object can touch the detector
+	const Scene_Object* detector_object =
+		scene->find_object_not_in_front(setup_to_check.get_detector_position(), { -direction[0], -direction[1], -direction[2] }, 0.0f);
 	if (detector_object)
-		return "the detector passes through '" + detector_object->name + "'";
+		return "'" + detector_object->name + "' is not wholly in front of the detector";
 
 	return "";
 }
@@ -946,18 +942,37 @@ void Xray_View::check_image()
 	}
 
 	// objects behind the source, which looks along +z: partly (the source above the middle of them) and wholly (the source past all of
-	// them). The setup is refused with the reason, and the last image stays
-	setup                                = original;
+	// them); and objects behind the detector: partly (a small detector above them, which touches none) and wholly. The setup is refused
+	// with the reason, and the last image stays
 	const std::vector<float> last_pixels = image.pixels;
+	const auto               is_refused  = [&](const std::string& expected) {
+		apply_setup();
+		std::cout << "[INFO::XRAY_VIEW::check_image] with the source at (" << setup.source_position[0] << ", " << setup.source_position[1]
+				  << ", " << setup.source_position[2] << ") cm and the detector " << setup.source_detector_distance << " cm from it: '"
+				  << geometry_problem << "'" << std::endl;
+		return geometry_problem.find(expected) != std::string::npos && is_image_valid && image.pixels == last_pixels;
+	};
+	setup = original;
 	for (const std::array<float, 3>& position : { std::array<float, 3>{ 0.0f, 12.0f, 0.0f }, std::array<float, 3>{ 0.0f, 0.0f, 20.0f } })
 	{
 		setup.source_position = position;
-		apply_setup();
-		std::cout << "[INFO::XRAY_VIEW::check_image] with the source at (" << position[0] << ", " << position[1] << ", " << position[2]
-				  << ") cm: '" << geometry_problem << "'" << std::endl;
-		if (geometry_problem.find("in front of the source") == std::string::npos || !is_image_valid || image.pixels != last_pixels)
+		if (!is_refused("in front of the source"))
 		{
 			fail("The objects behind the source were not refused, or the last image did not stay");
+			return;
+		}
+	}
+	setup                  = original;
+	setup.width_in_pixels  = 64;
+	setup.height_in_pixels = 64;
+	for (const std::array<float, 3>& position :
+		 { std::array<float, 3>{ 0.0f, 30.0f, -100.0f }, std::array<float, 3>{ 0.0f, 0.0f, -120.0f } })
+	{
+		setup.source_position          = position;
+		setup.source_detector_distance = 100.0f; // the detector at z = 0, through the middle of the objects, and at z = -20
+		if (!is_refused("in front of the detector"))
+		{
+			fail("The objects behind the detector were not refused, or the last image did not stay");
 			return;
 		}
 	}
