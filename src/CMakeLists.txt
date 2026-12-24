@@ -115,11 +115,12 @@ if(XRSIM_BUILD_TESTS)
 
 		# Test of the model files: after the first image, it writes a file with two closed spheres of two materials, opens it, and checks
 		# the X-ray image against the law of Beer-Lambert, also after a change of a material and of the position, and the deletion; the
-		# same check must fail with a file that has only one of the spheres
-		add_test(NAME XRSim_Model_File_Test COMMAND XRSim --frames 3 --model-test)
+		# same check must fail with a file that has only one of the spheres. Then it opens files through the window that opens a model,
+		# which works in several frames, so the test runs sixty, and it passes only when that last check reports its success
+		add_test(NAME XRSim_Model_File_Test COMMAND XRSim --frames 60 --model-test)
 		set_tests_properties(XRSim_Model_File_Test PROPERTIES
 			LABELS smoke
-			PASS_REGULAR_EXPRESSION "SUCCESS::SIMULATOR_GUI::run_model_file_test"
+			PASS_REGULAR_EXPRESSION "SUCCESS::SIMULATOR_GUI::run_model_window_test"
 			FAIL_REGULAR_EXPRESSION "[[]ERROR"
 			TIMEOUT 300
 		)

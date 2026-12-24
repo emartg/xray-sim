@@ -15,6 +15,7 @@
 
 #include <array>
 #include <charconv>
+#include <clocale>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -204,6 +205,12 @@ std::optional<Command_Line> parse_command_line(int argc, char** argv)
 
 int main(int argc, char** argv)
 {
+#ifdef _WIN32
+	// the paths of the simulator are in UTF-8, as the ones of ImGui are: the C library, which the file dialog lists the folders with, must
+	// take them so, or it does not open a folder whose name is not in the encoding of the system
+	std::setlocale(LC_CTYPE, ".UTF-8");
+#endif
+
 	const std::optional<Command_Line> command_line = parse_command_line(argc, argv);
 	if (!command_line)
 	{ // if the command line is not valid, exit with an error code

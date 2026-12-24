@@ -16,6 +16,8 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "Model_Loader.h"
+#include "Model_Geometry.h"
+#include "Model_Window.h"
 #include "Scene_Builder.h"
 #include "Scene_Sync.h"
 #include "core/Core.h"
@@ -77,8 +79,8 @@ namespace
 
 	#include <glad/glad.h>
 	#include <imgui_internal.h>
+	#include <ImGuiFileDialog.h>
 
-	#include "Model_Geometry.h"
 	#include "Tube_Display.h"
 	#include "Xray_View.h"
 	#include "core/model/Model.h"
@@ -156,6 +158,84 @@ namespace
 			file << "f " << bottom << ' ' << get_vertex(RINGS - 1, segment) << ' ' << get_vertex(RINGS - 1, segment + 1) << '\n';
 		}
 		vertex_count = bottom;
+	}
+
+	// The model files of the tests, in a temporary folder that is removed with the object: two closed spheres of 2 cm of radius and of two
+	// materials, 8 cm apart, in millimetres and more than 3 m away from the origin; one of them alone, in centimetres; and a box of 3 by 4
+	// by 5 cm without its lid, in centimetres. The name of the folder has letters that are not in ASCII, as the one of a user can have
+	class Model_Test_Files
+	{
+	public:
+		Model_Test_Files() :
+			folder{ std::filesystem::temp_directory_path() /
+					("xrsim_model_test_" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count())) /
+					u8"mod\u00e8les \u03b1" }
+		{
+			try
+			{
+				std::filesystem::create_directories(folder);
+				for (const bool has_both : { true, false })
+				{
+					std::ofstream file{ folder / (has_both ? "two_spheres.obj" : "one_sphere.obj") };
+					file << std::setprecision(9) << "mtllib spheres.mtl\n";
+					int vertex_count{ 0 };
+					if (has_both)
+					{
+						write_sphere(file, "Left", { 2960.0, -2000.0, 1000.0 }, 20.0, vertex_count);
+						write_sphere(file, "Right", { 3040.0, -2000.0, 1000.0 }, 20.0, vertex_count);
+					}
+					else
+						write_sphere(file, "Left", { 296.0, -200.0, 100.0 }, 2.0, vertex_count);
+					are_written = are_written && file.flush();
+				}
+				std::ofstream materials{ folder / "spheres.mtl" };
+				materials << "newmtl Left\nKd 1 0 0\nnewmtl Right\nKd 0 1 0\n";
+				std::ofstream box{ folder / "open_box.obj" };
+				box << "v 0 0 0\nv 3 0 0\nv 3 4 0\nv 0 4 0\nv 0 0 5\nv 3 0 5\nv 3 4 5\nv 0 4 5\n"
+					   "f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 1 5 8 4\n";
+				are_written = are_written && materials.flush() && box.flush();
+			}
+			catch (const std::exception&)
+			{
+				are_written = false;
+			}
+		}
+		Model_Test_Files(const Model_Test_Files&)            = delete; // copy constructor (the object owns its folder)
+		Model_Test_Files& operator=(const Model_Test_Files&) = delete; // copy assignment operator
+		~Model_Test_Files()
+		{
+			std::error_code error;
+			std::filesystem::remove_all(folder.parent_path(), error);
+		}
+
+		// Returns a file of the folder (the folder without a name), and its path in UTF-8
+		std::filesystem::path get_file(const char* name = "") const { return *name == 0 ? folder : folder / name; }
+		std::string           get_path(const char* name) const
+		{
+			const std::u8string path = get_file(name).u8string();
+			return { path.begin(), path.end() };
+		}
+
+		// Returns whether every file could be written
+		bool get_are_written() const { return are_written; }
+
+	private:
+		std::filesystem::path folder;
+		bool                  are_written{ true };
+	};
+
+	// Returns whether the image is the one of the two spheres of the files: behind the centre of each one, 4 cm of its material, and
+	// nothing between them. The centre of the model is given
+	bool is_image_of_spheres(const Xray_View& view, const glm::vec3& centre, double left_attenuation, double right_attenuation)
+	{
+		const double left   = view.get_transmission_at({ centre.x - 4.0f, centre.y, centre.z });
+		const double middle = view.get_transmission_at({ centre.x, centre.y, centre.z });
+		const double right  = view.get_transmission_at({ centre.x + 4.0f, centre.y, centre.z });
+		const double left_expected{ std::exp(-left_attenuation * 4.0) }, right_expected{ std::exp(-right_attenuation * 4.0) };
+		std::cout << "[INFO::SIMULATOR_GUI::is_image_of_spheres] transmission " << left << " (expected " << left_expected << "), " << middle
+				  << " (expected 1), and " << right << " (expected " << right_expected << ")" << std::endl;
+		return view.get_is_image_valid() && view.get_error().empty() && middle > 0.999 &&
+			std::abs(left - left_expected) <= 0.02 * left_expected && std::abs(right - right_expected) <= 0.02 * right_expected;
 	}
 
 	// Captures the values of the OpenGL state that the X-ray library may change, with their names
@@ -426,11 +506,25 @@ namespace
 } // namespace
 #endif
 
+#ifdef XRSIM_HAS_XRAY
+// The state of run_model_window_test between its frames
+struct Model_Window_Test
+{
+	Model_Test_Files          files;
+	std::vector<Scene_Object> original;           // the objects of the scene before the test
+	std::uint64_t             revision{ 0 };      // of the scene before the test
+	int                       step{ 0 };          // the last one that was done
+	int                       shown_frames{ 0 };  // the frames that said what the window was doing
+	int                       waited_frames{ 0 }; // the frames of the work that is going on
+};
+#endif
+
 // Constructors
 // ------------
 Simulator_Gui::Simulator_Gui(std::shared_ptr<Scene> scene, bool run_xray_self_test, bool run_xray_view_test, bool run_model_test) :
 	scene{ std::move(scene) },
 	scene_sync{ this->scene ? std::make_unique<Scene_Sync>(this->scene) : nullptr },
+	model_window{ this->scene ? std::make_unique<Model_Window>(*this->scene, *scene_sync) : nullptr },
 	is_xray_self_test_requested{ run_xray_self_test },
 	is_scene_change_test_requested{ run_xray_view_test && this->scene },
 	is_model_file_test_requested{ run_model_test && this->scene }
@@ -466,6 +560,10 @@ void Simulator_Gui::draw()
 	ImGui::TextWrapped("Projectional radiography simulator"); // wraps at the edge of the window, whatever its size
 	ImGui::End();
 
+	// a model that is added in this frame is in the scene, and in the X-ray image, before they are drawn
+	if (model_window)
+		model_window->draw();
+
 	draw_scene_window();
 
 #ifdef XRSIM_HAS_XRAY
@@ -497,6 +595,13 @@ void Simulator_Gui::draw()
 		{ // once, after the first image, when the X-ray scene has the objects of the default scene
 			is_model_file_test_requested = false;
 			run_model_file_test();
+			model_window_test           = std::make_unique<Model_Window_Test>();
+			model_window_test->original = scene->get_objects();
+			model_window_test->revision = scene->get_revision();
+		}
+		else if (model_window_test)
+		{
+			run_model_window_test();
 		}
 		if (selection_test_stage > 0)
 			run_selection_test();
@@ -538,6 +643,10 @@ void Simulator_Gui::draw_scene_window()
 	ImGui::SetNextWindowPos(ImVec2{ 20.0f, 110.0f }, ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize(ImVec2{ 520.0f, 380.0f }, ImGuiCond_FirstUseEver);
 	ImGui::Begin("Scene");
+
+	if (ImGui::Button("Open model..."))
+		model_window->open_file_dialog();
+	ImGui::SetItemTooltip("Opens a model file (OBJ, STL, PLY, glTF, FBX, and others)");
 
 	// the objects of the scene: the name, the shape, the material (or that its parts have several), and the position in centimetres; the
 	// row of the selected object has a colour
@@ -581,6 +690,18 @@ void Simulator_Gui::draw_scene_window()
 		const Scene_Object& object = scene->get_objects()[*selected];
 		ImGui::TextWrapped("Selected: %s (%s)", object.name.c_str(), Scene::get_shape_type_name(object.type));
 
+		if (object.type == Shape_Type::MODEL)
+		{
+			const std::array<float, 3>  size = Scene::get_size(object);
+			const std::shared_ptr<Node> node = scene_sync->get_node(*selected);
+			ImGui::TextWrapped("File: %s", object.file_path.c_str());
+			ImGui::TextWrapped(
+				"%zu triangles, %.4g by %.4g by %.4g cm",
+				node ? Model_Geometry::count_triangles(*node) : 0,
+				size[0],
+				size[1],
+				size[2]);
+		}
 		if (object.parts.size() > 1)
 			ImGui::TextWrapped("%zu parts, which take the same material here", object.parts.size());
 
@@ -612,6 +733,16 @@ void Simulator_Gui::draw_scene_window()
 		}
 		if (std::any_of(current.parts.begin(), current.parts.end(), [](const Object_Part& part) { return part.is_material_assumed; }))
 			ImGui::TextWrapped("The file does not say what the model is made of: this material was assumed. Choose one above");
+#ifdef XRSIM_HAS_XRAY
+		const std::vector<std::string> warnings = xray_view ? xray_view->get_part_warnings(current.id) : std::vector<std::string>{};
+		if (!warnings.empty())
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{ 1.0f, 0.75f, 0.3f, 1.0f });
+			ImGui::TextWrapped("The X-ray image can be wrong:");
+			for (const std::string& warning : warnings) ImGui::TextWrapped("%s", warning.c_str());
+			ImGui::PopStyleColor();
+		}
+#endif
 
 		// the transform of the object: drag fields with a fine step per pixel (1 mm, 0.2 degrees, and 0.005 of scale; Shift drags 10 times
 		// faster, Alt 100 times slower, and a double click or Ctrl+click types a value) that keep every value within the limits of the
@@ -1185,50 +1316,10 @@ void Simulator_Gui::run_model_file_test()
 		return;
 	}
 
-	// the files: two spheres of 2 cm of radius, 8 cm apart, in millimetres and more than 3 m away from the origin, and one of them alone,
-	// in centimetres. The name of their folder has letters that are not in ASCII, as the one of a user can have
-	const std::filesystem::path folder = std::filesystem::temp_directory_path() /
-		("xrsim_model_test_" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count())) / u8"mod\u00e8les \u03b1";
-	const auto get_path = [&folder](const char* name) {
-		const std::u8string path = (folder / name).u8string();
-		return std::string{ path.begin(), path.end() };
-	};
-	struct Folder_Remover // whatever the result is
+	const Model_Test_Files files;
+	if (!files.get_are_written())
 	{
-		std::filesystem::path path;
-		~Folder_Remover()
-		{
-			std::error_code error;
-			std::filesystem::remove_all(path, error);
-		}
-	};
-	const Folder_Remover remover{ folder.parent_path() };
-	try
-	{
-		std::filesystem::create_directories(folder);
-		for (const bool has_both : { true, false })
-		{
-			std::ofstream file{ folder / (has_both ? "two_spheres.obj" : "one_sphere.obj") };
-			file << std::setprecision(9) << "mtllib spheres.mtl\n";
-			int vertex_count{ 0 };
-			if (has_both)
-			{
-				write_sphere(file, "Left", { 2960.0, -2000.0, 1000.0 }, 20.0, vertex_count);
-				write_sphere(file, "Right", { 3040.0, -2000.0, 1000.0 }, 20.0, vertex_count);
-			}
-			else
-				write_sphere(file, "Left", { 296.0, -200.0, 100.0 }, 2.0, vertex_count);
-			if (!file.flush())
-			{
-				fail("The files of the test cannot be written");
-				return;
-			}
-		}
-		std::ofstream{ folder / "spheres.mtl" } << "newmtl Left\nKd 1 0 0\nnewmtl Right\nKd 0 1 0\n";
-	}
-	catch (const std::exception& exception)
-	{
-		fail(std::string{ "The files of the test cannot be written: " } + exception.what());
+		fail("The files of the test cannot be written");
 		return;
 	}
 
@@ -1239,16 +1330,8 @@ void Simulator_Gui::run_model_file_test()
 		xray_view->update_scene();
 	};
 
-	// the check: behind the centre of each sphere, 4 cm of its material, and nothing between them. The centre of the model is given
 	const auto is_right = [this](const glm::vec3& centre, double left_attenuation, double right_attenuation) {
-		const double left   = xray_view->get_transmission_at({ centre.x - 4.0f, centre.y, centre.z });
-		const double middle = xray_view->get_transmission_at({ centre.x, centre.y, centre.z });
-		const double right  = xray_view->get_transmission_at({ centre.x + 4.0f, centre.y, centre.z });
-		const double left_expected{ std::exp(-left_attenuation * 4.0) }, right_expected{ std::exp(-right_attenuation * 4.0) };
-		std::cout << "[INFO::SIMULATOR_GUI::run_model_file_test] transmission " << left << " (expected " << left_expected << "), " << middle
-				  << " (expected 1), and " << right << " (expected " << right_expected << ")" << std::endl;
-		return xray_view->get_is_image_valid() && xray_view->get_error().empty() && middle > 0.999 &&
-			std::abs(left - left_expected) <= 0.02 * left_expected && std::abs(right - right_expected) <= 0.02 * right_expected;
+		return is_image_of_spheres(*xray_view, centre, left_attenuation, right_attenuation);
 	};
 
 	// the units: the ones of the option --model-unit, and the one of each format
@@ -1263,7 +1346,7 @@ void Simulator_Gui::run_model_file_test()
 
 	// a file that does not exist leaves the scene as it was
 	const std::uint64_t revision = scene->get_revision();
-	if (load_model(get_path("missing.obj"), 1.0f).empty() || scene->get_revision() != revision)
+	if (load_model(files.get_path("missing.obj"), 1.0f).empty() || scene->get_revision() != revision)
 	{
 		fail("A file that does not exist was opened, or the scene changed");
 		return;
@@ -1271,7 +1354,7 @@ void Simulator_Gui::run_model_file_test()
 
 	// the two spheres, first of water
 	while (!scene->get_objects().empty()) scene->remove_object(0);
-	std::string error = load_model(get_path("two_spheres.obj"), 1.0f);
+	std::string error = load_model(files.get_path("two_spheres.obj"), 1.0f);
 	update();
 	if (!error.empty() || scene->get_objects().size() != 1)
 	{
@@ -1312,7 +1395,7 @@ void Simulator_Gui::run_model_file_test()
 	scene->remove_object(0);
 	update();
 	const bool is_deleted = scene->get_objects().empty() && !xray_view->get_is_image_valid() && xray_view->get_error().empty();
-	error                 = load_model(get_path("one_sphere.obj"), 10.0f);
+	error                 = load_model(files.get_path("one_sphere.obj"), 10.0f);
 	if (!is_deleted || !error.empty())
 	{
 		fail("The model was not deleted, or the file with one sphere was not opened: " + error);
@@ -1340,6 +1423,129 @@ void Simulator_Gui::run_model_file_test()
 	std::cout << "[SUCCESS::SIMULATOR_GUI::run_model_file_test] A model file is opened with its parts, its X-ray image is right and "
 				 "follows the changes, and a missing part is noticed"
 			  << std::endl;
+#endif
+}
+
+void Simulator_Gui::run_model_window_test()
+{
+#ifdef XRSIM_HAS_XRAY
+	// a test that fails ends, and puts the objects back
+	const auto finish = [this](const std::string& problem) {
+		model_window->cancel();
+		while (!scene->get_objects().empty()) scene->remove_object(0);
+		for (const Scene_Object& object : model_window_test->original) scene->add_object(object);
+		if (problem.empty())
+			std::cout
+				<< "[SUCCESS::SIMULATOR_GUI::run_model_window_test] The window opens a model file, says what it does and what it read, and "
+				   "adds the model as the user chooses"
+				<< std::endl;
+		else
+			std::cerr << "[ERROR::SIMULATOR_GUI::run_model_window_test] Step " << model_window_test->step << ": " << problem << std::endl;
+		model_window_test.reset();
+	};
+	Model_Window_Test& test = *model_window_test;
+	using Stage             = Model_Window::Stage;
+
+	// while the window works, count the frames that show what it does
+	if (model_window->get_stage() == Stage::READING || model_window->get_stage() == Stage::ADDING)
+	{
+		const ImGuiWindow* window = ImGui::FindWindowByName(Model_Window::WINDOW_NAME);
+		test.shown_frames += window && window->Active && !window->Hidden ? 1 : 0;
+		if (++test.waited_frames > 10)
+			finish("The window did not end its work");
+		return;
+	}
+	const bool was_shown = std::exchange(test.shown_frames, 0) > 0; // before the work that just ended
+	test.waited_frames   = 0;
+
+	const Read_Model&               model     = model_window->get_model();
+	const std::vector<Scene_Object> objects   = scene->get_objects();
+	const bool                      is_as_was = scene->get_revision() == test.revision;
+	const std::string               spheres   = test.files.get_path("two_spheres.obj");
+	const auto                      has_size  = [&model](const std::array<float, 3>& expected) {
+		const std::array<float, 3> size = Scene::get_size(model.object);
+		return std::abs(size[0] - expected[0]) < 1.0e-3f * expected[0] && std::abs(size[1] - expected[1]) < 1.0e-3f * expected[1] &&
+			std::abs(size[2] - expected[2]) < 1.0e-3f * expected[2];
+	};
+	const auto has_part_names = [](const Scene_Object& object) {
+		return object.parts.size() == 2 && object.parts[0].name == "Left" && object.parts[1].name == "Right";
+	};
+
+	switch (++test.step)
+	{
+		case 1:
+		{ // a big file is not read before the user says so (it has 200 MB, and nothing in it), and it can be left
+			std::error_code error;
+			{
+				std::ofstream big{ test.files.get_file("big.obj") };
+			}
+			std::filesystem::resize_file(test.files.get_file("big.obj"), 200'000'000, error);
+			model_window->choose_file(test.files.get_path("big.obj"));
+			const bool does_wait = model_window->get_stage() == Stage::BIG_FILE;
+			std::filesystem::remove(test.files.get_file("big.obj"), error);
+			model_window->cancel();
+			if (!test.files.get_are_written() || !does_wait || model_window->get_stage() != Stage::IDLE)
+				return finish("A big file did not wait for the user, or the files of the test cannot be written");
+			return model_window->choose_file(test.files.get_path("missing.obj"));
+		}
+		case 2: // a file that does not exist
+			if (model_window->get_stage() != Stage::FAILED || model_window->get_error().empty() || !was_shown || !is_as_was)
+				return finish("A file that does not exist did not give the reason, or the scene changed");
+			return model_window->choose_file(spheres);
+		case 3: // the file was read, and is not in the scene; the size follows the unit
+		{
+			const bool is_right = model_window->get_stage() == Stage::READ && was_shown && is_as_was && has_part_names(model.object) &&
+				model.triangle_count == 2 * 16'128 && has_size({ 12.0f, 4.0f, 4.0f });
+			model_window->set_unit(10.0f);
+			if (!is_right || !has_size({ 120.0f, 40.0f, 40.0f }))
+				return finish("The file was not read as it is, or its size does not follow the unit");
+			if (!ImGui::GetIO().WantTextInput)
+				return finish("The window leaves the keys to the Engine, where Escape closes the program");
+			ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+			return ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+		}
+		case 4: // Escape left the window, and freed the model
+			if (model_window->get_stage() != Stage::IDLE || model.node || !is_as_was)
+				return finish("Escape did not leave the window, or the model was not freed");
+			return model_window->choose_file(spheres);
+		case 5: // read again: its parts have the same names, and its unit is the one of the format again
+			if (model_window->get_stage() != Stage::READ || !is_as_was || !has_part_names(model.object) || !has_size({ 12.0f, 4.0f, 4.0f }))
+				return finish("The file that is read again does not give the same parts and size, or the scene changed");
+			return model_window->start_adding();
+		case 6: // in place of the objects, and selected
+			if (model_window->get_stage() != Stage::IDLE || !was_shown || objects.size() != 1 || !has_part_names(objects[0]) ||
+				objects[0].file_path != spheres || scene_sync->get_selected_object() != std::size_t{ 0 } ||
+				!is_image_of_spheres(*xray_view, glm::vec3{ 0.0f }, WATER_ATTENUATION, WATER_ATTENUATION) ||
+				!xray_view->get_part_warnings(objects[0].id).empty())
+				return finish("The model did not take the place of the objects, or its image is not right");
+			return model_window->choose_file(test.files.get_path("open_box.obj"));
+		case 7: // a model with an open surface, beside the other one, in the unit that the user gives
+			if (model_window->get_stage() != Stage::READ || !has_size({ 0.3f, 0.4f, 0.5f }))
+				return finish("The open box was not read");
+			model_window->set_unit(10.0f);
+			model_window->set_are_objects_kept(true);
+			return model_window->start_adding();
+		case 8:
+		{
+			model_window->set_are_objects_kept(false);
+			const std::vector<std::string> warnings =
+				objects.size() == 2 ? xray_view->get_part_warnings(objects[1].id) : std::vector<std::string>{};
+			if (model_window->get_stage() != Stage::IDLE || objects.size() != 2 || !has_part_names(objects[0]) ||
+				objects[1].millimetres_per_unit != 10.0f || scene_sync->get_selected_object() != std::size_t{ 1 } || warnings.size() != 1 ||
+				warnings[0].find("not closed (4 open edges)") == std::string::npos)
+				return finish("The open box was not added beside the other model, or its warning is missing");
+			return model_window->open_file_dialog();
+		}
+		default:
+		{ // the file dialog opens where the last file was: on Windows, it only finds the folder if its path is read as UTF-8
+			const bool        is_open = ImGuiFileDialog::Instance()->IsOpened(Model_Window::DIALOG_KEY);
+			const std::string folder  = ImGuiFileDialog::Instance()->GetCurrentPath();
+			ImGuiFileDialog::Instance()->Close();
+			std::error_code error;
+			const bool is_same = std::filesystem::equivalent(std::u8string{ folder.begin(), folder.end() }, test.files.get_file(), error);
+			return finish(is_open && is_same ? "" : "The file dialog did not open in the folder of the last file, but in '" + folder + "'");
+		}
+	}
 #endif
 }
 

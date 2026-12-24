@@ -43,6 +43,17 @@ Object_Bounds Model_Geometry::compute_bounds(const Node& node)
 	return Scene::compute_bounds(vertices_of_parts, FLOATS_PER_VERTEX);
 }
 
+std::size_t Model_Geometry::count_triangles(const Node& node)
+{
+	std::size_t triangle_count{ 0 };
+	for (const std::shared_ptr<Mesh>& mesh : node.get_meshes())
+	{
+		if (mesh && mesh->get_geometry())
+			triangle_count += mesh->get_geometry()->get_indices().size() / 3;
+	}
+	return triangle_count;
+}
+
 Mesh_Conversion Model_Geometry::convert_part(const Node& node, std::size_t part_index, double millimetres_per_unit)
 {
 	Mesh_Conversion             conversion;

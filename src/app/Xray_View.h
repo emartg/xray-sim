@@ -98,6 +98,10 @@ public:
 	// not wholly in front of the source or of the detector), or an empty string. The last image stays on the screen while there is a reason
 	const std::string& get_geometry_problem() const { return geometry_problem; }
 
+	// Returns why the image of an object can be wrong, given its identifier in the scene: a text for each of its parts whose surface is
+	// open or inside out, or which is not in the image because it could not be converted (empty for an object that the image does not have)
+	std::vector<std::string> get_part_warnings(std::uint64_t object_id) const;
+
 	// Returns the last image, seen from the detector (see compute), which is the one of the scene if get_is_image_valid (for the tests)
 	const Xray_Image& get_image() const { return image; }
 
@@ -132,9 +136,9 @@ private:
 	std::string add_object_meshes(Gvxr_Adapter& target, std::size_t object_index);
 
 	// Makes the mesh of a part of an object of the scene for the X-ray library, in millimetres: from the scene for a shape, and from the
-	// node of the Engine for a model. If the surface of a part of a model is open or inside out, its image can be wrong, and a warning says
-	// so. Returns an empty string if it succeeds, or the reason of the failure
-	std::string make_part_mesh(std::size_t object_index, std::size_t part_index, Xray_Mesh& mesh) const;
+	// node of the Engine for a model. If the surface of a part of a model is open or inside out, its image can be wrong: the warning says
+	// so, and is printed (it is left as it was otherwise). Returns an empty string if it succeeds, or the reason of the failure
+	std::string make_part_mesh(std::size_t object_index, std::size_t part_index, Xray_Mesh& mesh, std::string& warning) const;
 
 	// Computes the X-ray image of the scene with the adapter, and measures the time it takes. Sets the error on failure. Without a mesh
 	// there is no image, and no error
@@ -187,11 +191,12 @@ private:
 	// Private Attributes
 	// ------------------
 	// What the X-ray scene shows of a part of an object: the identifier of its mesh in the adapter, or 0 if it has none because it could
-	// not be converted, and its material
+	// not be converted, its material, and why its image can be wrong (empty if nothing says so)
 	struct Applied_Part
 	{
 		std::uint32_t mesh_id{ 0 };
 		std::size_t   material_index{ 0 };
+		std::string   warning;
 	};
 
 	// What the X-ray scene shows of an object: its identifier in the scene, its transform, which all its meshes have, and its parts

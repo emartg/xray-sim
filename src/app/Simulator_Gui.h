@@ -4,10 +4,10 @@
  * It implements the Gui_Layer interface: the platform renderer owns the ImGui context and backends,
  * and calls this class to draw the windows every frame.
  * For now it draws a placeholder window, the list of the objects of the scene with the panel of the selected object (its data, and the
- * combo of the material of its parts), and the X-ray view of the scene (see Xray_View) with the tube and the detector in the 3D view (see
- * Tube_Display), it lets the Engine's mouse camera move the 3D view only over the 3D view (see update_camera), and
- * it can run the self-test of the X-ray library inside the first frame (see run_xray_self_test), until the panels of the
- * simulator are written.
+ * combo of the material of its parts) and the button that opens a model file (see Model_Window), and the X-ray view of the scene (see
+ * Xray_View) with the tube and the detector in the 3D view (see Tube_Display), it lets the Engine's mouse camera move the 3D view only over
+ * the 3D view (see update_camera), and it can run the self-test of the X-ray library inside the first frame (see run_xray_self_test), until
+ * the panels of the simulator are written.
  */
 
 #pragma once
@@ -21,10 +21,12 @@
 #include "scene/Camera_Pose.h"
 #include "scene/Scene.h"
 
+class Model_Window;
 class Scene_Sync;
 #ifdef XRSIM_HAS_XRAY
 class Tube_Display;
 class Xray_View;
+struct Model_Window_Test;
 #endif
 
 class Simulator_Gui : public Gui_Layer
@@ -36,7 +38,7 @@ public:
 	// the first frame computes the X-ray image of a test object with the X-ray library, on the context of the window, and
 	// checks it (see run_xray_self_test). If run_xray_view_test is true, the first X-ray image of the scene is checked (see
 	// Xray_View::check_image). If run_model_test is true, model files are opened and checked after the first image (see
-	// run_model_file_test). Without the X-ray part of the simulator, they have no effect
+	// run_model_file_test and run_model_window_test). Without the X-ray part of the simulator, they have no effect
 	explicit Simulator_Gui(
 		std::shared_ptr<Scene> scene              = nullptr,
 		bool                   run_xray_self_test = false,
@@ -70,7 +72,8 @@ private:
 	// Engine ("[SUCCESS::..." or "[ERROR::...")
 	void run_xray_self_test();
 
-	// Draws the table of the objects and the panel of the selected object, with the combo of the material of all its parts
+	// Draws the button that opens a model file, the table of the objects, and the panel of the selected object, with the combo of the
+	// material of all its parts. The panel of a model also shows its file, its triangles, its size, and why its X-ray image can be wrong
 	void draw_scene_window();
 
 	// Enables the Engine's mouse camera (its Input_Manager) while the mouse is over the 3D view, and disables it over a window of the
@@ -109,6 +112,15 @@ private:
 	// (--model-test). It prints the result with the format of the Engine
 	void run_model_file_test();
 
+	// Checks the window that opens a model file, through the methods that its buttons call: a big file waits for the user; a file that does
+	// not exist leaves the scene as it was, and so does a model that is read and left with Escape, a key that the Engine must not see; the
+	// window says that it is loading before it reads; the size follows the unit; a file that is read again gives its parts the same names;
+	// and the model takes the place of the objects, or is added beside them, and is selected, with the right X-ray image and with the
+	// warnings of an open surface. On Windows it also checks that the file dialog opens a folder whose name is not in ASCII. Each call does
+	// the next step when the window is ready, so the check takes several frames. Runs after run_model_file_test (--model-test), and puts
+	// the objects back. It prints the result with the format of the Engine
+	void run_model_window_test();
+
 	// Checks that a click in the 3D view selects an object: the first call queues a click at the centre of the window, where the default
 	// scene shows the aluminium cube, and the next frames check which object is selected (the Engine resolves a click in the frame
 	// after it). Runs after run_model_test (--xray-view-test). It prints the result with the format of the Engine
@@ -144,21 +156,23 @@ private:
 
 	// Private Attributes
 	// ------------------
-	std::shared_ptr<Scene>      scene;
-	std::unique_ptr<Scene_Sync> scene_sync; // keeps the Engine's nodes and the scene in step, and tells which object is selected
-	bool                        is_xray_self_test_requested{ false };
-	bool                        is_scene_change_test_requested{ false };
-	bool                        is_model_file_test_requested{ false };
-	int                         selection_test_stage{ 0 }; // 0: not requested or done, 1: queue the click, 2: check the selection
-	int                         selection_test_tries{ 0 };
-	bool                        is_camera_test_requested{ false };
-	bool                        is_tube_display_test_requested{ false };
-	int                         beam_click_test_stage{ 0 }; // 0: not requested or done, 1: the first click, 2: the second, 3: the end
-	int                         beam_click_test_tries{ 0 };
-	int                         single_view_test_stage{ 0 }; // 0: not requested or done, 1: turn the single view on, 2: check it
-	Camera_Pose                 beam_click_test_pose;        // the pose of the camera of the 3D view before the check, put back after it
+	std::shared_ptr<Scene>        scene;
+	std::unique_ptr<Scene_Sync>   scene_sync;   // keeps the Engine's nodes and the scene in step, and tells which object is selected
+	std::unique_ptr<Model_Window> model_window; // opens a model file (null without a scene)
+	bool                          is_xray_self_test_requested{ false };
+	bool                          is_scene_change_test_requested{ false };
+	bool                          is_model_file_test_requested{ false };
+	int                           selection_test_stage{ 0 }; // 0: not requested or done, 1: queue the click, 2: check the selection
+	int                           selection_test_tries{ 0 };
+	bool                          is_camera_test_requested{ false };
+	bool                          is_tube_display_test_requested{ false };
+	int                           beam_click_test_stage{ 0 }; // 0: not requested or done, 1: the first click, 2: the second, 3: the end
+	int                           beam_click_test_tries{ 0 };
+	int                           single_view_test_stage{ 0 }; // 0: not requested or done, 1: turn the single view on, 2: check it
+	Camera_Pose                   beam_click_test_pose;        // the pose of the camera of the 3D view before the check, put back after it
 #ifdef XRSIM_HAS_XRAY
-	std::unique_ptr<Xray_View>    xray_view;    // the X-ray image of the scene (only with the X-ray part)
-	std::unique_ptr<Tube_Display> tube_display; // the tube, the detector, and the edges of the beam in the 3D view
+	std::unique_ptr<Xray_View>         xray_view;         // the X-ray image of the scene (only with the X-ray part)
+	std::unique_ptr<Tube_Display>      tube_display;      // the tube, the detector, and the edges of the beam in the 3D view
+	std::unique_ptr<Model_Window_Test> model_window_test; // the state of run_model_window_test, null when it does not run
 #endif
 };

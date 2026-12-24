@@ -135,6 +135,13 @@ const char* Scene::get_shape_type_name(Shape_Type type)
 	return "Unknown";
 }
 
+std::array<float, 3> Scene::get_size(const Scene_Object& object)
+{
+	const Geometry_Transform transform = make_geometry_transform(object);
+	const glm::vec3          size      = 2.0f * to_vector(transform.scale) * to_vector(object.bounds.half_size);
+	return { size.x, size.y, size.z };
+}
+
 Geometry_Transform Scene::make_geometry_transform(const Scene_Object& object)
 {
 	const float     centimetres_per_unit = object.millimetres_per_unit / MILLIMETRES_PER_UNIT;
