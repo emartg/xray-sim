@@ -32,7 +32,7 @@ The captures were taken on a virtual display with software OpenGL (Mesa), so the
 - `tests/`: the tests of the simulator's libraries and of its build.
 - `cmake/`: the vcpkg triplets of the MinGW presets and of the continuous integration, and the check that the submodules are at the commits that the repository records.
 - `CHANGELOG.md`: the changes of the project, version by version.
-- `docs/`: documentation (the build instructions, the credits of the third-party libraries and resources, the captures of the program, in `docs/images/`, and the diagrams, in `docs/diagrams/`, whose [README](docs/diagrams/README.md) says how they are rendered and checked).
+- `docs/`: documentation (the build instructions, the [limitations](docs/limitations.md), the credits of the third-party libraries and resources, the captures of the program, in `docs/images/`, and the diagrams, in `docs/diagrams/`, whose [README](docs/diagrams/README.md) says how they are rendered and checked).
 
 The simulator depends on the engine and on gVirtualXRay. The engine never depends on, or mentions, the simulator or gVirtualXRay. The [architecture overview](docs/diagrams/uml/architecture_overview.png) shows the modules of the simulator and how they use the two, and the [diagrams' index](docs/diagrams/README.md) lists the diagram of each module.
 
@@ -56,7 +56,7 @@ Known issues of the model files:
 
 - A file with an object made only of lines or points can end the program without a message, because of an error in the engine's v0.10.0. An object that mixes lines or points with triangles does not end it, but the triangles that come after the first line or point are wrong, and the size of the model can be too large. The engine's next version, v0.11.0, corrects both.
 - The program does not answer while it reads a big model, which can take several seconds, and the window says so.
-- The X-ray image needs closed surfaces. The simulator warns about the parts that are open or inside out, and shows them, but it does not repair them.
+- The X-ray image needs closed surfaces. The simulator warns about the parts that are open or inside out, and shows them, but it does not repair them: the image is wrong where a ray goes through an opening, so it depends on how the model is turned. [docs/limitations.md](docs/limitations.md) explains the warning and what to do.
 - Where two parts overlap, both attenuate the beam: an organ inside a body adds to it, and does not replace it.
 
 gVXR's own known issues ([docs/limitations.md of its v0.1.0](https://github.com/emartg/gvirtual-xray/blob/v0.1.0/docs/limitations.md)) do not concern the simulator, which uses only its core library and saves no image; its prebuilt xraylib limits the simulator to Windows and Linux on x86-64.
