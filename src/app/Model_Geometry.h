@@ -22,6 +22,9 @@ public:
 	// Returns the bounds of all the meshes of a node, in the unit of its vertices (see Scene::compute_bounds)
 	static Object_Bounds compute_bounds(const Node& node);
 
+	// Returns the number of triangles of all the meshes of a node
+	static std::size_t count_triangles(const Node& node);
+
 	// Converts the mesh of a part for the X-ray library, in millimetres, given the length of the unit of its vertices (see
 	// Mesh_Converter::convert). It makes a copy, which can be large, so the parts are converted one at a time. It returns an error if the
 	// node has no such mesh, or if there is not enough memory, too

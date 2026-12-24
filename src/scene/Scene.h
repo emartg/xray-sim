@@ -103,6 +103,9 @@ public:
 	// without vertices
 	static Object_Bounds compute_bounds(std::span<const std::span<const float>> vertices_of_parts, std::size_t floats_per_vertex);
 
+	// Returns the size of the box of an object on each of its axes, in centimetres, with its unit and its scale and without its rotation
+	static std::array<float, 3> get_size(const Scene_Object& object);
+
 	// Returns the material that all the parts of an object have, or nothing if they have different ones
 	static std::optional<std::size_t> get_common_material(const Scene_Object& object);
 

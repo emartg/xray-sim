@@ -10,6 +10,7 @@
 #include <cfloat>
 #include <cmath>
 #include <iostream>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -213,7 +214,7 @@ void Xray_View::apply_setup(bool should_recreate)
 			  << std::endl;
 }
 
-std::string Xray_View::make_part_mesh(std::size_t object_index, std::size_t part_index, Xray_Mesh& mesh) const
+std::string Xray_View::make_part_mesh(std::size_t object_index, std::size_t part_index, Xray_Mesh& mesh, std::string& warning) const
 {
 	const Scene_Object& object = scene->get_objects()[object_index];
 	const Object_Part&  part   = object.parts[part_index];
@@ -229,13 +230,11 @@ std::string Xray_View::make_part_mesh(std::size_t object_index, std::size_t part
 	Mesh_Conversion conversion = Model_Geometry::convert_part(*node, part_index, object.millimetres_per_unit);
 	if (conversion.error.empty() && (!conversion.report.is_closed() || conversion.report.volume < 0.0))
 	{ // the part is shown all the same
+		warning = conversion.report.is_closed()
+			? "its surface is inside out"
+			: "its surface is not closed (" + std::to_string(conversion.report.open_edge_count) + " open edges)";
 		std::cerr << "[WARNING::XRAY_VIEW::make_part_mesh] The X-ray image of the part " << part_index + 1 << " of '" << object.name
-				  << "' ('" << part.name << "') can be wrong: its surface is ";
-		if (conversion.report.is_closed())
-			std::cerr << "inside out";
-		else
-			std::cerr << "not closed (" << conversion.report.open_edge_count << " open edges)";
-		std::cerr << std::endl;
+				  << "' ('" << part.name << "') can be wrong: " << warning << std::endl;
 	}
 	mesh          = std::move(conversion.mesh);
 	mesh.name     = object.name + ": " + part.name;
@@ -251,10 +250,10 @@ std::string Xray_View::add_object_meshes(Gvxr_Adapter& target, std::size_t objec
 	{
 		const auto        scene_start = std::chrono::steady_clock::now();
 		Xray_Mesh         mesh;
-		const std::string problem = make_part_mesh(object_index, i, mesh);
+		Applied_Part      part{ 0, object.parts[i].material_index, "" };
+		const std::string problem = make_part_mesh(object_index, i, mesh, part.warning);
 		scene_ms += get_milliseconds_since(scene_start);
 
-		Applied_Part part{ 0, object.parts[i].material_index };
 		if (problem.empty())
 		{
 			std::string reason = target.add_mesh(mesh, part.mesh_id);
@@ -267,6 +266,7 @@ std::string Xray_View::add_object_meshes(Gvxr_Adapter& target, std::size_t objec
 		{
 			std::cerr << "[WARNING::XRAY_VIEW::add_object_meshes] The part " << i + 1 << " of '" << object.name << "' ('"
 					  << object.parts[i].name << "') is not in the X-ray image: " << problem << std::endl;
+			part.warning = "it is not in the image. " + problem;
 		}
 		applied.parts.push_back(part);
 	}
@@ -378,6 +378,22 @@ void Xray_View::update_scene()
 	{
 		apply_setup();
 	}
+}
+
+std::vector<std::string> Xray_View::get_part_warnings(std::uint64_t object_id) const
+{
+	std::vector<std::string>         warnings;
+	const std::optional<std::size_t> object_index = scene ? scene->find_object_index(object_id) : std::nullopt;
+	const auto                       applied      = std::ranges::find(applied_objects, object_id, &Applied_Object::object_id);
+	if (!object_index || applied == applied_objects.end())
+		return warnings;
+	const std::vector<Object_Part>& parts = scene->get_objects()[*object_index].parts;
+	for (std::size_t i = 0; i < applied->parts.size(); ++i)
+	{
+		if (!applied->parts[i].warning.empty())
+			warnings.push_back("Part " + std::to_string(i + 1) + " ('" + parts[i].name + "'): " + applied->parts[i].warning);
+	}
+	return warnings;
 }
 
 double Xray_View::measure_difference_with_new_adapter()

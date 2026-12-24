@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <exception>
@@ -15,12 +16,15 @@
 #include <iostream>
 #include <memory>
 #include <new>
+#include <set>
 #include <system_error>
 #include <utility>
 
 #include "Model_Geometry.h"
 #include "Scene_Sync.h"
+#include "core/Core.h"
 #include "core/material/Material.h"
+#include "core/material/Material_Library.h"
 #include "core/model/Assimp_Model.h"
 #include "core/model/mesh/Mesh.h"
 #include "scene/Scene.h"
@@ -29,10 +33,8 @@
 namespace
 {
 	// The memory that a model needs at the most while it is opened, for each of its triangles: about 500 bytes were measured with OBJ, STL,
-	// PLY, and glTF files of 0.5 to 3.6 million triangles, because the Engine keeps three vertices for each of them. From 2 GB (4 million
-	// triangles) a warning says it, and the file is opened all the same
+	// PLY, and glTF files of 0.5 to 3.6 million triangles, because the Engine keeps three vertices for each of them
 	constexpr double BYTES_PER_TRIANGLE{ 500.0 };
-	constexpr double WARNING_BYTES{ 2.0e9 };
 
 	// Returns the extension of a path, in lowercase and with its dot (empty if it has none)
 	std::string get_extension(std::string_view path)
@@ -57,9 +59,9 @@ namespace
 	bool warn_if_big(const std::string& path, double triangle_count)
 	{
 		const double bytes = triangle_count * BYTES_PER_TRIANGLE;
-		if (bytes < WARNING_BYTES)
+		if (bytes < Model_Loader::WARNING_BYTES)
 			return false;
-		std::cerr << "[WARNING::MODEL_LOADER::load] '" << path << "' is a big model: it can need about " << std::round(bytes / 1.0e8) / 10.0
+		std::cerr << "[WARNING::MODEL_LOADER::read] '" << path << "' is a big model: it can need about " << std::round(bytes / 1.0e8) / 10.0
 				  << " GB of memory, and the window does not answer while it is opened" << std::endl;
 		return true;
 	}
@@ -71,12 +73,31 @@ namespace
 		const std::size_t separator = name.find(": ");
 		return separator == std::string::npos ? name : name.substr(separator + 2);
 	}
+
+	// Gives the materials of a file that was read names that no file has. The library of the Engine keeps them until the program ends, also
+	// without the model, and gives a number to a name that it has already: a file that is read again would give "Left (2)" for "Left"
+	void free_material_names(const Node& node)
+	{
+		const Core* engine = Core::get_instance();
+		if (!engine || !engine->get_material_library())
+			return;
+		const std::string   suffix = " #" + std::to_string(engine->get_material_library()->get_materials().size()); // it only grows
+		std::set<Material*> materials; // two meshes can share one
+		for (const std::shared_ptr<Mesh>& mesh : node.get_meshes()) materials.insert(mesh->get_material().get());
+		for (Material* material : materials)
+		{
+			if (material)
+				material->set_name(material->get_name() + suffix);
+		}
+	}
 } // namespace
 
 // Public Static Methods
 // ---------------------
-Model_Load Model_Loader::load(Scene_Sync& scene_sync, const std::string& path, float millimetres_per_unit)
+Read_Model Model_Loader::read(const std::string& path)
 {
+	const auto start = std::chrono::steady_clock::now();
+	Read_Model model;
 	try
 	{
 		const std::filesystem::path file{ std::u8string{ path.begin(), path.end() } };
@@ -84,12 +105,12 @@ Model_Load Model_Loader::load(Scene_Sync& scene_sync, const std::string& path, f
 		if (!std::filesystem::is_regular_file(file, file_error))
 			return { "There is no file '" + path + "'" };
 
-		Scene_Object        object;
+		Scene_Object&       object  = model.object;
 		const std::u8string stem    = file.stem().u8string();
 		object.name                 = std::string{ stem.begin(), stem.end() };
 		object.type                 = Shape_Type::MODEL;
 		object.file_path            = path;
-		object.millimetres_per_unit = millimetres_per_unit;
+		object.millimetres_per_unit = get_default_unit(path);
 		object.parts.clear();
 
 		const std::uintmax_t file_size = std::filesystem::file_size(file, file_error);
@@ -101,28 +122,15 @@ Model_Load Model_Loader::load(Scene_Sync& scene_sync, const std::string& path, f
 			return { "'" + path + "' is not a model that the Engine can read, or it has no geometry" };
 
 		const std::size_t water = Scene_Material_Table::find("Water");
-		std::size_t       triangle_count{ 0 };
-		for (const std::shared_ptr<Mesh>& mesh : node->get_meshes())
-		{
-			object.parts.push_back({ get_part_name(*mesh), water, true });
-			triangle_count += mesh->get_geometry()->get_indices().size() / 3;
-		}
+		for (const std::shared_ptr<Mesh>& mesh : node->get_meshes()) object.parts.push_back({ get_part_name(*mesh), water, true });
+		free_material_names(*node);
+		model.triangle_count = Model_Geometry::count_triangles(*node);
 		if (!is_big) // the size of the file did not tell it (a glTF file can keep its geometry in another one)
-			warn_if_big(path, static_cast<double>(triangle_count));
+			warn_if_big(path, static_cast<double>(model.triangle_count));
 		object.bounds = Model_Geometry::compute_bounds(*node);
-
-		const std::size_t          part_count = object.parts.size();
-		const std::array<float, 3> half_size  = object.bounds.half_size;
-		const float centimetres       = 2.0f * object.millimetres_per_unit / Scene::MILLIMETRES_PER_UNIT; // for each unit of half the size
-		const std::uint64_t object_id = scene_sync.add_model(std::move(object), node);
-		if (object_id == 0)
-			return { "The scene cannot take the model of '" + path + "': it has no size, or a position that is not a finite number" };
-
-		std::cout << "[SUCCESS::MODEL_LOADER::load] '" << path << "': " << part_count << (part_count == 1 ? " part, " : " parts, ")
-				  << triangle_count << " triangles, " << half_size[0] * centimetres << " by " << half_size[1] * centimetres << " by "
-				  << half_size[2] * centimetres << " cm. The file does not say what the parts are made of: they are taken as water"
-				  << std::endl;
-		return { "", object_id };
+		model.node    = node;
+		model.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		return model;
 	}
 	catch (const std::bad_alloc&)
 	{
@@ -131,6 +139,45 @@ Model_Load Model_Loader::load(Scene_Sync& scene_sync, const std::string& path, f
 	catch (const std::exception& exception)
 	{ // for example, a path that the system cannot write in its encoding
 		return { "The file '" + path + "' cannot be opened: " + exception.what() };
+	}
+}
+
+Model_Load Model_Loader::add(Scene_Sync& scene_sync, Read_Model model)
+{
+	if (!model.error.empty())
+		return { model.error };
+
+	const std::string          path       = model.object.file_path;
+	const std::size_t          part_count = model.object.parts.size();
+	const std::array<float, 3> size       = Scene::get_size(model.object);
+	const std::uint64_t        object_id  = scene_sync.add_model(std::move(model.object), model.node);
+	if (object_id == 0)
+		return { "The scene cannot take the model of '" + path + "': it has no size, or a position that is not a finite number" };
+
+	std::cout << "[SUCCESS::MODEL_LOADER::add] '" << path << "': " << part_count << (part_count == 1 ? " part, " : " parts, ")
+			  << model.triangle_count << " triangles, " << size[0] << " by " << size[1] << " by " << size[2]
+			  << " cm. The file does not say what the parts are made of: they are taken as water" << std::endl;
+	return { "", object_id };
+}
+
+Model_Load Model_Loader::load(Scene_Sync& scene_sync, const std::string& path, float millimetres_per_unit)
+{
+	Read_Model model                  = read(path);
+	model.object.millimetres_per_unit = millimetres_per_unit;
+	return add(scene_sync, std::move(model));
+}
+
+double Model_Loader::estimate_bytes(const std::string& path)
+{
+	try
+	{
+		std::error_code      error;
+		const std::uintmax_t file_size = std::filesystem::file_size(std::u8string{ path.begin(), path.end() }, error);
+		return error ? 0.0 : estimate_triangle_count(path, file_size) * BYTES_PER_TRIANGLE;
+	}
+	catch (const std::exception&)
+	{ // a path that the system cannot write in its encoding: the reading says it
+		return 0.0;
 	}
 }
 

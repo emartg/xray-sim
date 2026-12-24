@@ -835,6 +835,22 @@ namespace
 		check(!scene.set_part_material(0, 2, iron), "model: the material of a part that does not exist should be refused");
 		check(!Scene::get_common_material(scene.get_objects()[0]), "model: two parts of different materials should have none in common");
 
+		// the size: the one of the box of the geometry, with the unit and the scale, whatever the rotation is
+		Scene_Object sized                        = model;
+		sized.bounds.half_size                    = { 1.0f, 2.0f, 3.0f };
+		sized.millimetres_per_unit                = 1.0f;
+		sized.rotation                            = { 90.0f, 0.0f, 45.0f };
+		sized.scale                               = { 1.0f, 2.0f, 0.5f };
+		const std::array<float, 3> size           = Scene::get_size(sized);
+		sized.millimetres_per_unit                = 1000.0f;
+		const std::array<float, 3> size_in_metres = Scene::get_size(sized);
+		const std::array<float, 3> expected_size{ 0.2f, 0.8f, 0.3f };
+		for (std::size_t axis = 0; axis < 3; ++axis)
+			check(
+				std::abs(size[axis] - expected_size[axis]) < 1.0e-5f &&
+					std::abs(size_in_metres[axis] - 1000.0f * expected_size[axis]) < 1.0e-2f,
+				"model: the size should follow the unit and the scale");
+
 		// one material for all the parts
 		revision = scene.get_revision();
 		check(
