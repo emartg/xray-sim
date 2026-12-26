@@ -28,7 +28,6 @@
 #include "core/model/Assimp_Model.h"
 #include "core/model/mesh/Mesh.h"
 #include "scene/Scene.h"
-#include "scene/Scene_Material_Table.h"
 
 namespace
 {
@@ -121,8 +120,7 @@ Read_Model Model_Loader::read(const std::string& path)
 		if (node->get_meshes().empty())
 			return { "'" + path + "' is not a model that the Engine can read, or it has no geometry" };
 
-		const std::size_t water = Scene_Material_Table::find("Water");
-		for (const std::shared_ptr<Mesh>& mesh : node->get_meshes()) object.parts.push_back({ get_part_name(*mesh), water, true });
+		for (const std::shared_ptr<Mesh>& mesh : node->get_meshes()) object.parts.push_back(Scene::make_file_part(get_part_name(*mesh)));
 		free_material_names(*node);
 		model.triangle_count = Model_Geometry::count_triangles(*node);
 		if (!is_big) // the size of the file did not tell it (a glTF file can keep its geometry in another one)
@@ -147,16 +145,21 @@ Model_Load Model_Loader::add(Scene_Sync& scene_sync, Read_Model model)
 	if (!model.error.empty())
 		return { model.error };
 
-	const std::string          path       = model.object.file_path;
-	const std::size_t          part_count = model.object.parts.size();
-	const std::array<float, 3> size       = Scene::get_size(model.object);
-	const std::uint64_t        object_id  = scene_sync.add_model(std::move(model.object), model.node);
+	const std::string          path          = model.object.file_path;
+	const std::size_t          part_count    = model.object.parts.size();
+	const std::size_t          assumed_count = Scene::count_assumed_materials(model.object);
+	const std::array<float, 3> size          = Scene::get_size(model.object);
+	const std::uint64_t        object_id     = scene_sync.add_model(std::move(model.object), model.node);
 	if (object_id == 0)
 		return { "The scene cannot take the model of '" + path + "': it has no size, or a position that is not a finite number" };
 
 	std::cout << "[SUCCESS::MODEL_LOADER::add] '" << path << "': " << part_count << (part_count == 1 ? " part, " : " parts, ")
-			  << model.triangle_count << " triangles, " << size[0] << " by " << size[1] << " by " << size[2]
-			  << " cm. The file does not say what the parts are made of: they are taken as water" << std::endl;
+			  << model.triangle_count << " triangles, " << size[0] << " by " << size[1] << " by " << size[2] << " cm.";
+	if (assumed_count < part_count)
+		std::cout << " Parts that start with the material of their name: " << part_count - assumed_count << ".";
+	if (assumed_count > 0)
+		std::cout << " Parts taken as water, because the file does not say what they are made of: " << assumed_count << ".";
+	std::cout << std::endl;
 	return { "", object_id };
 }
 

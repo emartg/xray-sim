@@ -805,6 +805,22 @@ namespace
 				"model: the transform of the geometry of " + object.name + " should be the one of the object");
 		}
 
+		// the parts of a file: a name that is exactly the one of a material gives it, and any other gives water, as an assumption
+		for (std::size_t i = 0; i < Scene_Material_Table::get_materials().size(); ++i)
+		{
+			const Object_Part part = Scene::make_file_part(Scene_Material_Table::get_materials()[i].name);
+			check(
+				part.name == Scene_Material_Table::get_materials()[i].name && part.material_index == i && !part.is_material_assumed,
+				"model: a part of a file with the name " + part.name + " should have that material");
+		}
+		for (const std::string name : { "Bone", "bone (calcium)", "Bone (calcium) ", "Iron (2)", "Ca", "" })
+		{
+			const Object_Part part = Scene::make_file_part(name);
+			check(
+				part.name == name && part.material_index == Scene_Material_Table::find("Water") && part.is_material_assumed,
+				"model: a part of a file with the name '" + name + "' should have water, as an assumption");
+		}
+
 		// the material of a part changes that part only
 		const Scene_Object model = make_model_cube(1000.0f, { 3.0f, -2.0f, 1.0f }).object;
 		Scene              scene;
@@ -820,11 +836,18 @@ namespace
 			const auto is_assumed = [&assumed_scene](std::size_t part) {
 				return assumed_scene.get_objects()[0].parts[part].is_material_assumed;
 			};
-			check(is_assumed(0) && is_assumed(1), "model: the scene should keep that a material was assumed");
+			const auto count_assumed = [&assumed_scene]() {
+				return Scene::count_assumed_materials(assumed_scene.get_objects()[0]);
+			};
+			check(is_assumed(0) && is_assumed(1) && count_assumed() == 2, "model: the scene should keep that a material was assumed");
 			assumed_scene.set_part_material(0, 0, assumed.parts[0].material_index);
-			check(!is_assumed(0) && is_assumed(1), "model: a material chosen for a part should not be an assumed one");
+			check(
+				!is_assumed(0) && is_assumed(1) && count_assumed() == 1,
+				"model: a material chosen for a part should not be an assumed one");
 			assumed_scene.set_object_material(0, iron);
-			check(!is_assumed(0) && !is_assumed(1), "model: a material chosen for every part should not be an assumed one");
+			check(
+				!is_assumed(0) && !is_assumed(1) && count_assumed() == 0,
+				"model: a material chosen for every part should not be an assumed one");
 		}
 		check(
 			scene.get_objects()[0].parts[0].material_index == 0 && scene.get_objects()[0].parts[1].material_index == iron &&

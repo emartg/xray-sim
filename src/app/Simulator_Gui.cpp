@@ -7,8 +7,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include <imgui.h>
 
@@ -34,6 +38,31 @@ namespace
 {
 	// What the Scene window shows in place of a material for an object whose parts have different ones
 	constexpr const char* SEVERAL_MATERIALS{ "Several" };
+
+	// The parts that the list of a model shows without scrolling, when each one takes a line
+	constexpr float VISIBLE_PARTS{ 8.0f };
+
+	// Draws a combo with the materials that an object can have, and returns the one that the user chooses in this frame, if any. The
+	// current one is nothing if there are several. A material that was assumed says so, until the user chooses one, which can be the same
+	std::optional<std::size_t> draw_material_combo(const char* label, std::optional<std::size_t> current, bool is_assumed)
+	{
+		const std::vector<Scene_Material>& materials = Scene_Material_Table::get_materials();
+		const std::string                  preview =
+			(current ? materials[*current].name : SEVERAL_MATERIALS) + std::string{ is_assumed ? " (assumed)" : "" };
+		std::optional<std::size_t> chosen;
+		if (ImGui::BeginCombo(label, preview.c_str()))
+		{
+			for (std::size_t i = 0; i < materials.size(); ++i)
+			{
+				if (ImGui::Selectable(materials[i].name.c_str(), current == i))
+					chosen = i;
+				if (current == i)
+					ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+		return chosen;
+	}
 
 	// Returns the Engine's camera, or null if the Engine or its scene are not ready
 	std::shared_ptr<Camera> get_engine_camera()
@@ -65,17 +94,14 @@ namespace
 #ifdef XRSIM_HAS_XRAY
 	#include <chrono>
 	#include <cmath>
-	#include <cstddef>
 	#include <exception>
 	#include <filesystem>
 	#include <fstream>
 	#include <iomanip>
 	#include <iostream>
 	#include <numbers>
-	#include <string>
 	#include <tuple>
 	#include <utility>
-	#include <vector>
 
 	#include <glad/glad.h>
 	#include <imgui_internal.h>
@@ -96,6 +122,7 @@ namespace
 	// Linear attenuation coefficients at 80 keV, in 1/cm: the mass attenuation coefficients of NIST times the densities of the table
 	const double WATER_ATTENUATION{ 0.1837 * 1.0 };
 	const double ALUMINIUM_ATTENUATION{ 0.2018 * 2.699 };
+	const double CALCIUM_ATTENUATION{ 0.3656 * 1.55 };
 
 	// A node with the meshes that it is given, as a loaded model has them (the Engine only makes such a node from a file)
 	class Generated_Model : public Model
@@ -161,8 +188,9 @@ namespace
 	}
 
 	// The model files of the tests, in a temporary folder that is removed with the object: two closed spheres of 2 cm of radius and of two
-	// materials, 8 cm apart, in millimetres and more than 3 m away from the origin; one of them alone, in centimetres; and a box of 3 by 4
-	// by 5 cm without its lid, in centimetres. The name of the folder has letters that are not in ASCII, as the one of a user can have
+	// materials, 8 cm apart, in millimetres and more than 3 m away from the origin; the same two, the first one with the name of a material
+	// of the simulator; one of them alone, in centimetres; and a box of 3 by 4 by 5 cm without its lid, in centimetres. The name of the
+	// folder has letters that are not in ASCII, as the one of a user can have
 	class Model_Test_Files
 	{
 	public:
@@ -174,22 +202,23 @@ namespace
 			try
 			{
 				std::filesystem::create_directories(folder);
-				for (const bool has_both : { true, false })
+				for (const std::string name : { "two_spheres.obj", "named_sphere.obj", "one_sphere.obj" })
 				{
-					std::ofstream file{ folder / (has_both ? "two_spheres.obj" : "one_sphere.obj") };
+					std::ofstream file{ folder / name };
 					file << std::setprecision(9) << "mtllib spheres.mtl\n";
 					int vertex_count{ 0 };
-					if (has_both)
+					if (name == "one_sphere.obj")
+						write_sphere(file, "Left", { 296.0, -200.0, 100.0 }, 2.0, vertex_count);
+					else
 					{
-						write_sphere(file, "Left", { 2960.0, -2000.0, 1000.0 }, 20.0, vertex_count);
+						const std::string left = name == "two_spheres.obj" ? "Left" : "Bone (calcium)";
+						write_sphere(file, left, { 2960.0, -2000.0, 1000.0 }, 20.0, vertex_count);
 						write_sphere(file, "Right", { 3040.0, -2000.0, 1000.0 }, 20.0, vertex_count);
 					}
-					else
-						write_sphere(file, "Left", { 296.0, -200.0, 100.0 }, 2.0, vertex_count);
 					are_written = are_written && file.flush();
 				}
 				std::ofstream materials{ folder / "spheres.mtl" };
-				materials << "newmtl Left\nKd 1 0 0\nnewmtl Right\nKd 0 1 0\n";
+				materials << "newmtl Bone (calcium)\nKd 0 0 1\nnewmtl Left\nKd 1 0 0\nnewmtl Right\nKd 0 1 0\n"; // the order of the parts
 				std::ofstream box{ folder / "open_box.obj" };
 				box << "v 0 0 0\nv 3 0 0\nv 3 4 0\nv 0 4 0\nv 0 0 5\nv 3 0 5\nv 3 4 5\nv 0 4 5\n"
 					   "f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 1 5 8 4\n";
@@ -679,7 +708,7 @@ void Simulator_Gui::draw_scene_window()
 		ImGui::EndTable();
 	}
 
-	// the selected object: its data, and the combo of the material of its parts (a click on an object of the 3D view selects it)
+	// the selected object: its data, its materials, and its transform (a click on an object of the 3D view selects it)
 	ImGui::Separator();
 	if (!selected)
 	{
@@ -702,55 +731,18 @@ void Simulator_Gui::draw_scene_window()
 				size[1],
 				size[2]);
 		}
-		if (object.parts.size() > 1)
-			ImGui::TextWrapped("%zu parts, which take the same material here", object.parts.size());
 
-		std::optional<std::size_t> material_index = Scene::get_common_material(object);
-		if (ImGui::BeginCombo("Material", material_index ? materials[*material_index].name.c_str() : SEVERAL_MATERIALS))
-		{
-			for (std::size_t i = 0; i < materials.size(); ++i)
-			{
-				if (ImGui::Selectable(materials[i].name.c_str(), material_index == i))
-				{
-					scene->set_object_material(*selected, i); // the node and the X-ray image follow: see Scene_Sync and Xray_View
-					scene_sync->update();
-				}
-				if (material_index == i)
-					ImGui::SetItemDefaultFocus();
-			}
-			ImGui::EndCombo();
-		}
-
-		// the object may have changed (the combo): it is read again
-		const Scene_Object& current = scene->get_objects()[*selected];
-		material_index              = Scene::get_common_material(current);
-		if (material_index)
-		{
-			ImGui::TextWrapped(
-				"X-ray material: %s, %.3g g/cm3",
-				materials[*material_index].xray.compound.c_str(),
-				materials[*material_index].xray.density);
-		}
-		if (std::any_of(current.parts.begin(), current.parts.end(), [](const Object_Part& part) { return part.is_material_assumed; }))
-			ImGui::TextWrapped("The file does not say what the model is made of: this material was assumed. Choose one above");
-#ifdef XRSIM_HAS_XRAY
-		const std::vector<std::string> warnings = xray_view ? xray_view->get_part_warnings(current.id) : std::vector<std::string>{};
-		if (!warnings.empty())
-		{
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{ 1.0f, 0.75f, 0.3f, 1.0f });
-			ImGui::TextWrapped("The X-ray image can be wrong:");
-			for (const std::string& warning : warnings) ImGui::TextWrapped("%s", warning.c_str());
-			ImGui::PopStyleColor();
-		}
-#endif
+		draw_materials(*selected);
+		if (scene_sync)
+			scene_sync->update(); // the colours of the new materials, in this frame
 
 		// the transform of the object: drag fields with a fine step per pixel (1 mm, 0.2 degrees, and 0.005 of scale; Shift drags 10 times
 		// faster, Alt 100 times slower, and a double click or Ctrl+click types a value) that keep every value within the limits of the
 		// scene; the nodes and the X-ray image follow the scene (see Scene_Sync and Xray_View)
 		const int            clamp_flag = ImGuiSliderFlags_AlwaysClamp;
-		std::array<float, 3> position   = current.position;
-		std::array<float, 3> rotation   = current.rotation;
-		std::array<float, 3> scale      = current.scale;
+		std::array<float, 3> position   = object.position;
+		std::array<float, 3> rotation   = object.rotation;
+		std::array<float, 3> scale      = object.scale;
 		if (ImGui::DragFloat3("Position (cm)", position.data(), 0.1f, Scene::MIN_POSITION, Scene::MAX_POSITION, "%.1f", clamp_flag))
 			scene->set_object_position(*selected, position);
 		if (ImGui::DragFloat3("Rotation (degrees)", rotation.data(), 0.2f, Scene::MIN_ROTATION, Scene::MAX_ROTATION, "%.1f", clamp_flag))
@@ -760,6 +752,90 @@ void Simulator_Gui::draw_scene_window()
 	}
 
 	ImGui::End();
+}
+
+void Simulator_Gui::draw_materials(std::size_t object_index)
+{
+	const Scene_Object& object     = scene->get_objects()[object_index]; // it stays where it is: only its materials change here
+	const std::size_t   part_count = object.parts.size();
+	const bool          has_a_list = part_count > 1;
+	constexpr ImVec4    WARNING_COLOUR{ 1.0f, 0.75f, 0.3f, 1.0f };
+
+	// one material for the whole object; the nodes and the X-ray image follow the scene (see Scene_Sync and Xray_View)
+	const bool is_assumed = !has_a_list && object.parts.front().is_material_assumed;
+	if (const auto chosen = draw_material_combo(has_a_list ? "All the parts" : "Material", Scene::get_common_material(object), is_assumed))
+		scene->set_object_material(object_index, *chosen);
+	if (has_a_list)
+		ImGui::SetItemTooltip("Gives every part the same material, in place of the one that it has");
+	if (const std::optional<std::size_t> common = Scene::get_common_material(object))
+	{
+		const Xray_Material& material = Scene_Material_Table::get_materials()[*common].xray;
+		ImGui::TextWrapped("X-ray material: %s, %.3g g/cm3", material.compound.c_str(), material.density);
+	}
+	else // a line too, so that the list does not move under the mouse when the first part changes
+		ImGui::TextUnformatted("X-ray material: not the same in all the parts");
+
+	// what the user has to know before the list, which can hide the part concerned
+	const std::size_t assumed_count = Scene::count_assumed_materials(object);
+	if (assumed_count == part_count && has_a_list)
+		ImGui::TextWrapped("The file does not say what the parts are made of: their materials were assumed. Choose them in the list");
+	else if (assumed_count > 0 && has_a_list)
+		ImGui::TextWrapped(
+			"Parts whose material was assumed, because the file does not say it: %zu of %zu. Choose it in the list",
+			assumed_count,
+			part_count);
+	else if (assumed_count > 0)
+		ImGui::TextWrapped("The file does not say what the model is made of: this material was assumed. Choose one above");
+
+	std::vector<std::string> warnings; // of each part (none if the X-ray image does not have the object)
+#ifdef XRSIM_HAS_XRAY
+	if (xray_view)
+		warnings = xray_view->get_part_warnings(object.id);
+#endif
+	warnings.resize(part_count);
+	const std::ptrdiff_t clear_count = std::count(warnings.begin(), warnings.end(), std::string{});
+	const std::size_t    wrong_count = part_count - static_cast<std::size_t>(clear_count);
+	ImGui::PushStyleColor(ImGuiCol_Text, WARNING_COLOUR);
+	if (wrong_count > 0 && has_a_list)
+		ImGui::TextWrapped("The X-ray image can be wrong behind %zu of the %zu parts: the list says why", wrong_count, part_count);
+	else if (wrong_count > 0)
+		ImGui::TextWrapped("The X-ray image can be wrong: %s", warnings.front().c_str());
+	ImGui::PopStyleColor();
+	if (!has_a_list)
+		return;
+
+	// the list: the number and the name of each part, its warning, and its material. It is as high as its rows, up to a limit
+	const float row_height = ImGui::GetFrameHeight() + 2.0f * ImGui::GetStyle().CellPadding.y;
+	const float max_height = VISIBLE_PARTS * row_height + 2.0f * ImGui::GetStyle().WindowPadding.y;
+	ImGui::PushID(static_cast<int>(object.id)); // each object has its own place in the list
+	ImGui::SetNextWindowSizeConstraints(ImVec2{ 0.0f, 0.0f }, ImVec2{ FLT_MAX, max_height });
+	if (ImGui::BeginChild("Parts", ImVec2{ 0.0f, 0.0f }, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY) &&
+		ImGui::BeginTable("Parts", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchSame))
+	{ // the columns share the width: in a window that takes the size of its contents, they would be as narrow as a letter
+		for (std::size_t i = 0; i < part_count; ++i)
+		{
+			const Object_Part& part = object.parts[i];
+			ImGui::PushID(static_cast<int>(i));
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextWrapped("%zu. %s", i + 1, part.name.empty() ? "(without a name)" : part.name.c_str());
+			if (!warnings[i].empty())
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, WARNING_COLOUR);
+				ImGui::TextWrapped("%s", warnings[i].c_str());
+				ImGui::PopStyleColor();
+			}
+			ImGui::TableNextColumn();
+			ImGui::SetNextItemWidth(-FLT_MIN); // the whole column
+			if (const auto chosen = draw_material_combo("##Material", part.material_index, part.is_material_assumed))
+				scene->set_part_material(object_index, i, *chosen);
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+	ImGui::EndChild();
+	ImGui::PopID();
 }
 
 void Simulator_Gui::update_camera()
@@ -1217,17 +1293,42 @@ void Simulator_Gui::run_model_test()
 		return Scene_Builder::get_node_colour(*engine, *node, 0) == materials[first].albedo &&
 			Scene_Builder::get_node_colour(*engine, *node, 1) == materials[second].albedo;
 	};
+	const auto is_changed_only_behind = [this](const Xray_Image& before, bool is_right_part) {
+		// the shadow of a part is in its half of the image, which has +x on its right. The pixels that change have to be in it, and most
+		// of it has to change
+		const Xray_Image& after = xray_view->get_image();
+		if (after.pixels.size() != before.pixels.size())
+			return false;
+		std::size_t shadow_count{ 0 }, changed_count{ 0 };
+		for (std::size_t i = 0; i < after.pixels.size(); ++i)
+		{
+			const bool is_in_shadow =
+				(i % before.width >= before.width / 2) == is_right_part && before.pixels[i] < 0.9999f * before.beam_value;
+			const bool is_changed = std::abs(after.pixels[i] - before.pixels[i]) > 1.0e-3f * before.beam_value;
+			if (is_changed && !is_in_shadow)
+				return false;
+			shadow_count += is_in_shadow ? 1 : 0;
+			changed_count += is_changed ? 1 : 0;
+		}
+		std::cout << "[INFO::SIMULATOR_GUI::run_model_test] a new material of the " << (is_right_part ? "right" : "left")
+				  << " part changes " << changed_count << " of the " << shadow_count << " pixels behind it, and no other" << std::endl;
+		return changed_count > shadow_count / 2;
+	};
 	const bool has_first_colours = has_colours(water, aluminium);
+	Xray_Image before            = xray_view->get_image();
 	scene->set_part_material(0, 1, water);
 	update();
-	if (!has_first_colours || !has_colours(water, water) || !is_near(left, water_expected) || !is_near(right, water_expected))
+	if (!has_first_colours || !has_colours(water, water) || !is_near(left, water_expected) || !is_near(right, water_expected) ||
+		!is_changed_only_behind(before, true))
 	{
 		fail("The second part did not take its new material alone");
 		return;
 	}
+	before = xray_view->get_image();
 	scene->set_part_material(0, 0, aluminium);
 	update();
-	if (!has_colours(aluminium, water) || !is_near(left, metal_expected) || !is_near(right, water_expected))
+	if (!has_colours(aluminium, water) || !is_near(left, metal_expected) || !is_near(right, water_expected) ||
+		!is_changed_only_behind(before, false))
 	{
 		fail("The first part did not take its new material alone");
 		return;
@@ -1410,6 +1511,19 @@ void Simulator_Gui::run_model_file_test()
 		return;
 	}
 
+	// a part with the name of a material of the simulator starts with it, and the other one as water
+	scene->remove_object(0);
+	error = load_model(files.get_path("named_sphere.obj"), 1.0f);
+	update();
+	const std::vector<Object_Part> named = error.empty() ? scene->get_objects()[0].parts : std::vector<Object_Part>{};
+	if (named.size() != 2 || named[0].name != "Bone (calcium)" || named[0].material_index != Scene_Material_Table::find("Bone (calcium)") ||
+		named[0].is_material_assumed || named[1].material_index != Scene_Material_Table::find("Water") || !named[1].is_material_assumed ||
+		!is_right({ 0.0f, 0.0f, 0.0f }, CALCIUM_ATTENUATION, WATER_ATTENUATION))
+	{
+		fail("A part with the name of a material did not start with it, or the other one did not start as water: " + error);
+		return;
+	}
+
 	scene->remove_object(0);
 	for (const Scene_Object& object : original) scene->add_object(object);
 	update();
@@ -1516,7 +1630,7 @@ void Simulator_Gui::run_model_window_test()
 			if (model_window->get_stage() != Stage::IDLE || !was_shown || objects.size() != 1 || !has_part_names(objects[0]) ||
 				objects[0].file_path != spheres || scene_sync->get_selected_object() != std::size_t{ 0 } ||
 				!is_image_of_spheres(*xray_view, glm::vec3{ 0.0f }, WATER_ATTENUATION, WATER_ATTENUATION) ||
-				!xray_view->get_part_warnings(objects[0].id).empty())
+				xray_view->get_part_warnings(objects[0].id) != std::vector<std::string>(2))
 				return finish("The model did not take the place of the objects, or its image is not right");
 			return model_window->choose_file(test.files.get_path("open_box.obj"));
 		case 7: // a model with an open surface, beside the other one, in the unit that the user gives

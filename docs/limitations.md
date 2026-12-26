@@ -8,7 +8,7 @@ What the simulator cannot do right with some inputs, how to recognise it, and wh
 
 **What happens.** gVirtualXRay finds the thickness of an object along each ray from the points where the ray enters its surface and leaves it. This is right only when the surface of each part is closed, like a balloon, and its triangles face outwards. A part with a hole, or cut without a lid, is open: a ray that goes through the opening crosses the surface once less than it should, so its thickness is wrong. A part whose triangles face inwards is inside out, and its thickness is wrong everywhere.
 
-**What the simulator does.** It opens the file, shows every part in both views, and computes the image, but it does not repair the surface. The console prints a warning for each part concerned, and the `Scene` window shows the same warnings in orange when the model is selected:
+**What the simulator does.** It opens the file, shows every part in both views, and computes the image, but it does not repair the surface. The console prints a warning for each part concerned. When the model is selected, the `Scene` window says in orange how many parts have one, and shows it in the list of the parts, under the name of each. In the console:
 
 ```
 [WARNING::XRAY_VIEW::make_part_mesh] The X-ray image of the part 21 of 'body' ('Bone') can be wrong: its surface is not closed (766 open edges)

@@ -98,8 +98,9 @@ public:
 	// not wholly in front of the source or of the detector), or an empty string. The last image stays on the screen while there is a reason
 	const std::string& get_geometry_problem() const { return geometry_problem; }
 
-	// Returns why the image of an object can be wrong, given its identifier in the scene: a text for each of its parts whose surface is
-	// open or inside out, or which is not in the image because it could not be converted (empty for an object that the image does not have)
+	// Returns why the image of each part of an object can be wrong, given the identifier of the object in the scene, in the order of the
+	// parts: its surface is open or inside out, or it is not in the image because it could not be converted. The text of a part without a
+	// problem is empty, and the list is empty for an object that the image does not have
 	std::vector<std::string> get_part_warnings(std::uint64_t object_id) const;
 
 	// Returns the last image, seen from the detector (see compute), which is the one of the scene if get_is_image_valid (for the tests)
