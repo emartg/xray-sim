@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The `Scene` window starts 600 pixels high (it was 380), so that the list of the parts, the position, the rotation, and the scale of a model are seen without scrolling. A size that the user gave to the window before, saved in `imgui.ini`, stays.
 - On Windows, the program takes the paths in UTF-8 also in the C library, so that the file dialog opens the folders and the files whose names have letters of any alphabet.
 - The X-ray image takes the objects that are added to the scene or removed from it in place: only their meshes are uploaded or freed (`Gvxr_Adapter::remove_mesh` is new), and the adapter of gVirtualXRay is no longer created again, so that deleting a small object beside a big one does not upload the big one again.
 - Each object of a `Scene` has an identifier that stays the same while the scene changes (`Scene_Object::id`, given by `Scene::add_object`, and `Scene::find_object_index`), and so has each mesh of `Gvxr_Adapter`, whose methods take it in place of an index. `Xray_View` and `Scene_Sync` pair the objects with their meshes and their nodes by these identifiers, not by their place in the list. `Scene_Sync` also gives a node to an object that is added to the scene, and removes the node of one that is removed. `Scene::make_xray_local_mesh` (one object) replaces `make_xray_local_meshes`.
