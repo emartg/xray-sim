@@ -669,8 +669,9 @@ void Simulator_Gui::draw_scene_window()
 		scene_sync->update();
 	const std::optional<std::size_t> selected = scene_sync ? scene_sync->get_selected_object() : std::nullopt;
 
+	// high enough for the panel of a model with a long list of parts and a warning, beside the objects of the default scene
 	ImGui::SetNextWindowPos(ImVec2{ 20.0f, 110.0f }, ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize(ImVec2{ 520.0f, 380.0f }, ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(ImVec2{ 520.0f, 600.0f }, ImGuiCond_FirstUseEver);
 	ImGui::Begin("Scene");
 
 	if (ImGui::Button("Open model..."))
