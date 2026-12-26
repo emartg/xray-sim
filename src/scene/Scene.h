@@ -109,6 +109,13 @@ public:
 	// Returns the material that all the parts of an object have, or nothing if they have different ones
 	static std::optional<std::size_t> get_common_material(const Scene_Object& object);
 
+	// Makes a part of a model file, given its name in the file. If the name is exactly the one of a material of Scene_Material_Table, the
+	// part has that material. Otherwise nothing says what it is made of, so it has water, marked as assumed
+	static Object_Part make_file_part(const std::string& name);
+
+	// Returns how many parts of an object have a material that was assumed
+	static std::size_t count_assumed_materials(const Scene_Object& object);
+
 	// Creates the default scene: a sphere of water, a rotated cube of aluminium, a cylinder of bone, and a small
 	// sphere of iron, side by side
 	static Scene make_default_scene();

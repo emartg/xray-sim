@@ -382,17 +382,11 @@ void Xray_View::update_scene()
 
 std::vector<std::string> Xray_View::get_part_warnings(std::uint64_t object_id) const
 {
-	std::vector<std::string>         warnings;
-	const std::optional<std::size_t> object_index = scene ? scene->find_object_index(object_id) : std::nullopt;
-	const auto                       applied      = std::ranges::find(applied_objects, object_id, &Applied_Object::object_id);
-	if (!object_index || applied == applied_objects.end())
+	std::vector<std::string> warnings;
+	const auto               applied = std::ranges::find(applied_objects, object_id, &Applied_Object::object_id);
+	if (applied == applied_objects.end())
 		return warnings;
-	const std::vector<Object_Part>& parts = scene->get_objects()[*object_index].parts;
-	for (std::size_t i = 0; i < applied->parts.size(); ++i)
-	{
-		if (!applied->parts[i].warning.empty())
-			warnings.push_back("Part " + std::to_string(i + 1) + " ('" + parts[i].name + "'): " + applied->parts[i].warning);
-	}
+	for (const Applied_Part& part : applied->parts) warnings.push_back(part.warning);
 	return warnings;
 }
 

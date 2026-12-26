@@ -4,7 +4,7 @@
  * It implements the Gui_Layer interface: the platform renderer owns the ImGui context and backends,
  * and calls this class to draw the windows every frame.
  * For now it draws a placeholder window, the list of the objects of the scene with the panel of the selected object (its data, and the
- * combo of the material of its parts) and the button that opens a model file (see Model_Window), and the X-ray view of the scene (see
+ * material of each of its parts) and the button that opens a model file (see Model_Window), and the X-ray view of the scene (see
  * Xray_View) with the tube and the detector in the 3D view (see Tube_Display), it lets the Engine's mouse camera move the 3D view only over
  * the 3D view (see update_camera), and it can run the self-test of the X-ray library inside the first frame (see run_xray_self_test), until
  * the panels of the simulator are written.
@@ -72,9 +72,14 @@ private:
 	// Engine ("[SUCCESS::..." or "[ERROR::...")
 	void run_xray_self_test();
 
-	// Draws the button that opens a model file, the table of the objects, and the panel of the selected object, with the combo of the
-	// material of all its parts. The panel of a model also shows its file, its triangles, its size, and why its X-ray image can be wrong
+	// Draws the button that opens a model file, the table of the objects, and the panel of the selected object, with its materials (see
+	// draw_materials) and its transform. The panel of a model also shows its file, its triangles, and its size
 	void draw_scene_window();
+
+	// Draws the materials of an object of the scene, and gives it the ones that the user chooses: one combo for the whole object, and, for
+	// an object with several parts, a list with the combo of each part, which scrolls when it is long. It also says which materials were
+	// assumed, and why the X-ray image of a part can be wrong
+	void draw_materials(std::size_t object_index);
 
 	// Enables the Engine's mouse camera (its Input_Manager) while the mouse is over the 3D view, and disables it over a window of the
 	// GUI and in the single X-ray view, where the 3D view is not seen and a drag that is going on ends. The Engine moves the camera: a drag
@@ -108,8 +113,9 @@ private:
 	// from the origin, in a temporary folder whose name is not in ASCII, and opens it. Each part must have its name, and the X-ray image
 	// must be the one that the law of Beer-Lambert gives, also after the model moves and a part takes another material, and until it is
 	// deleted. The same check must fail with a file that has only one of the spheres, in centimetres, so that it is known to notice an
-	// error, and a file that does not exist must leave the scene as it was. It puts the objects back. Runs once, after the first image
-	// (--model-test). It prints the result with the format of the Engine
+	// error, and a file that does not exist must leave the scene as it was. In a third file one of the parts has the name of a material of
+	// the simulator, and must start with it. It puts the objects back. Runs once, after the first image (--model-test). It prints the
+	// result with the format of the Engine
 	void run_model_file_test();
 
 	// Checks the window that opens a model file, through the methods that its buttons call: a big file waits for the user; a file that does

@@ -48,9 +48,10 @@ public:
 
 	// Public Static Methods
 	// ---------------------
-	// Reads a file, given by its path in UTF-8. The object gets the unit of the format (see get_default_unit). A file does not say what its
-	// parts are made of, so all of them start as water, marked as assumed (see Object_Part). The names of the parts are the ones of the
-	// materials of the file, whatever files were read before. A big model is read with a warning. The Engine has to be initialised
+	// Reads a file, given by its path in UTF-8. The object gets the unit of the format (see get_default_unit). The names of the parts are
+	// the ones of the materials of the file, whatever files were read before. A part with the name of a material of the simulator starts
+	// with it, and the others as water, marked as assumed (see Scene::make_file_part). A big model is read with a warning. The Engine has
+	// to be initialised
 	static Read_Model read(const std::string& path);
 
 	// Adds a model that was read to the scene, with its centre at the origin, and prints its parts, its triangles, and its size. The nodes

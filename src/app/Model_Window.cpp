@@ -232,8 +232,18 @@ void Model_Window::draw_read_model()
 	ImGui::TextWrapped("Size with this unit: %.4g by %.4g by %.4g cm", size[0], size[1], size[2]);
 	ImGui::Separator();
 
-	ImGui::TextWrapped(
-		"The file does not say what the model is made of, so it starts as water. The Scene window gives it another material.");
+	const std::size_t assumed_count = Scene::count_assumed_materials(model.object);
+	if (assumed_count == part_count)
+		ImGui::TextWrapped(
+			"The file does not say what the model is made of, so it starts as water. The Scene window gives each part another material.");
+	else if (assumed_count == 0)
+		ImGui::TextWrapped("Every part has the name of a material of the simulator, and starts with it.");
+	else
+		ImGui::TextWrapped(
+			"Parts that start with the material of their name: %zu of %zu. The file does not say what the others are made of, so they "
+			"start as water. The Scene window gives each part another material.",
+			part_count - assumed_count,
+			part_count);
 	ImGui::Checkbox("Keep the current objects", &are_objects_kept);
 	ImGui::SetItemTooltip(
 		"Off: the model takes the place of the objects of the scene.\nOn: the model is added at the origin, beside them.");

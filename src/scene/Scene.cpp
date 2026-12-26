@@ -206,6 +206,20 @@ std::optional<std::size_t> Scene::get_common_material(const Scene_Object& object
 	return material_index;
 }
 
+Object_Part Scene::make_file_part(const std::string& name)
+{
+	const std::size_t material_index = Scene_Material_Table::find(name);
+	if (material_index < Scene_Material_Table::get_materials().size())
+		return { name, material_index, false };
+	return { name, Scene_Material_Table::find("Water"), true };
+}
+
+std::size_t Scene::count_assumed_materials(const Scene_Object& object)
+{
+	return static_cast<std::size_t>(
+		std::count_if(object.parts.begin(), object.parts.end(), [](const Object_Part& part) { return part.is_material_assumed; }));
+}
+
 Scene Scene::make_default_scene()
 {
 	Scene scene;
