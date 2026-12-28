@@ -11,20 +11,27 @@ config:
     useMaxWidth: false
 ---
 %% The top of the UML set: the modules of the simulator (app, scene, display, xray) and the two packages that it uses (the Engine and gVirtualXRay).
-%% Detailed by app_module (main, Simulator_Gui, Xray_View), scene_views (Scene views), scene_module (XRSim_Scene), display_module
-%% (XRSim_Display), and xray_module (Gvxr_Adapter and Xray_Types). The Engine and gVirtualXRay show only the classes that the simulator uses.
+%% Detailed by app_module (main, Simulator_Gui, Xray_View), model_opening (Model opening), scene_views (Scene views), scene_module
+%% (XRSim_Scene), display_module (XRSim_Display), and xray_module (Gvxr_Adapter and Xray_Types). The Engine and gVirtualXRay show only the classes that the simulator uses.
 classDiagram
     direction TB
     class main {
         <<app functions>>
         +main(argc, argv) int
-        +parse_command_line(...) bool
+        +parse_command_line(...) optional~Command_Line~
         +parse_view(...) optional~Camera_Pose~
     }
     class Simulator_Gui {
         <<app>>
         +draw()
         +set_node_ids(node_ids)
+        +load_model(path, unit) string
+    }
+    class Model_Opening["Model opening"] {
+        <<app>>
+        Model_Window
+        Model_Loader
+        Model_Geometry
     }
     class Scene_Views["Scene views"] {
         <<app>>
@@ -38,10 +45,12 @@ classDiagram
         +update_scene()
         +get_setup() Xray_Setup
         +get_tube_style() Tube_Display_Style
+        +get_part_warnings(object_id) vector~string~
     }
     class XRSim_Scene {
         <<scene library>>
-        Scene, Scene_Object
+        Scene, Scene_Object, Object_Part
+        Mesh_Converter, Mesh_Report
         Scene_Material_Table
         Shape_Factory, Shape_Data
         Xray_Setup
@@ -55,11 +64,12 @@ classDiagram
     class Gvxr_Adapter {
         <<xray library>>
         +initialise(beam, detector) string
-        +add_mesh(mesh) string
+        +add_mesh(mesh, mesh_id) string
+        +remove_mesh(mesh_id) string
         +update_beam(beam) string
         +update_detector(detector) string
-        +set_mesh_transform(index, matrix) string
-        +set_mesh_material(index, material) string
+        +set_mesh_transform(mesh_id, matrix) string
+        +set_mesh_material(mesh_id, material) string
         +compute_image(image) string
     }
     class Xray_Types {
@@ -77,7 +87,8 @@ classDiagram
         Core, GLFW_Renderer
         Node_Manager, Selection_Manager
         Scene_Manager, Input_Manager
-        Camera, Shape_Model, Material
+        Camera, Material
+        Shape_Model, Assimp_Model
     }
     class gVirtualXRay {
         <<gVXR>>
@@ -92,8 +103,13 @@ classDiagram
     Engine o-- Gui_Layer : draws each frame
     Simulator_Gui *-- Scene_Views : owns Scene_Sync, Tube_Display
     Simulator_Gui *-- Xray_View : owns
+    Simulator_Gui *-- Model_Opening : owns Model_Window
     Simulator_Gui o-- XRSim_Scene : shares the Scene
     Simulator_Gui ..> Engine : mouse camera, selection
+    Model_Opening ..> Engine : reads the file
+    Model_Opening ..> Scene_Views : adds the model
+    Model_Opening ..> XRSim_Scene : describes, converts
+    Xray_View ..> Model_Opening : mesh of each part
     Scene_Views ..> Engine : nodes
     Scene_Views ..> XRSim_Scene : reads
     Xray_View ..> XRSim_Scene : setup, meshes

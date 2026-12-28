@@ -11,7 +11,7 @@ config:
     useMaxWidth: false
 ---
 %% Module: scene (src/scene, the library XRSim_Scene, no OpenGL). Details the block XRSim_Scene of architecture_overview: the scene and its
-%% objects in centimetres, their shapes and materials, the X-ray setup, and the pose of the camera of the 3D view. The types of the X-ray library's
+%% objects in centimetres, their shapes, parts, and materials, the X-ray setup, and the pose of the camera of the 3D view. Mesh_Converter is in model_opening. The types of the X-ray library's
 %% interface (src/xray/Xray_Types.h) are reference blocks; the limits of each value are one line (MIN_ and MAX_ pairs).
 classDiagram
     direction LR
@@ -19,34 +19,62 @@ classDiagram
         <<scene>>
         +MILLIMETRES_PER_UNIT : float = 10$
         +MIN_/MAX_POSITION, ROTATION, SCALE$
+        +MIN_DISTANCE_IN_FRONT : float = 0.1$
         -objects : vector~Scene_Object~
-        -revision : uint64_t
+        -next_object_id, revision : uint64_t
         +make_default_scene()$ Scene
-        +add_object(object)
+        +make_file_part(name)$ Object_Part
+        +make_geometry_transform(object)$ Geometry_Transform
+        +compute_bounds(...)$ Object_Bounds
+        +get_size(object)$ array~float, 3~
+        +get_common_material(object)$ optional~size_t~
+        +count_assumed_materials(object)$ size_t
+        +add_object(object) uint64_t
+        +find_object_index(object_id) optional~size_t~
+        +set_part_material(index, part, material) bool
         +set_object_material(index, material) bool
         +set_object_position(index, position) bool
         +set_object_rotation(index, rotation) bool
         +set_object_scale(index, scale) bool
         +remove_object(index) bool
-        +make_xray_local_meshes() vector~Xray_Mesh~
+        +make_xray_local_mesh(index) Xray_Mesh
         +get_xray_transform(index) array~float, 16~
         +find_object_around_point(point) pointer to Scene_Object
-        +find_object_touching_rectangle(...) pointer to Scene_Object
+        +find_object_not_in_front(...) pointer to Scene_Object
         +get_revision() uint64_t
     }
     class Scene_Object {
         <<scene>>
-        +name : string
+        +id : uint64_t
+        +name, file_path : string
         +type : Shape_Type
         +shape : Shape_Data
+        +millimetres_per_unit : float
+        +bounds : Object_Bounds
+        +parts : vector~Object_Part~
         +position, rotation, scale : array~float, 3~
+    }
+    class Object_Part {
+        <<scene>>
+        +name : string
         +material_index : size_t
+        +is_material_assumed : bool
+    }
+    class Object_Bounds {
+        <<scene>>
+        +centre, half_size : array~float, 3~
+        +radius : float
+    }
+    class Geometry_Transform {
+        <<scene>>
+        +position, rotation, scale : array~float, 3~
     }
     class Shape_Type {
         <<enumeration>>
         CUBE
         SPHERE
         CYLINDER
+        MODEL
     }
     class Shape_Data {
         <<scene>>
@@ -107,11 +135,6 @@ classDiagram
         <<xray type>>
         +name, positions, indices, material
     }
-    class Xray_Material {
-        <<xray type>>
-        +compound : string
-        +density : double
-    }
     class Xray_Beam {
         <<xray type>>
         +source_position, energy, photons_per_pixel
@@ -125,12 +148,14 @@ classDiagram
     Scene *-- Scene_Object : objects
     Scene_Object --> Shape_Type : type
     Scene_Object *-- Shape_Data : shape
-    Scene_Object ..> Scene_Material : material_index
+    Scene_Object *-- Object_Bounds : bounds
+    Scene_Object *-- Object_Part : parts
+    Object_Part ..> Scene_Material : material_index
+    Scene ..> Geometry_Transform : makes
     Scene ..> Shape_Factory : default scene
     Shape_Factory ..> Shape_Data : makes
     Scene ..> Scene_Material_Table : materials
     Scene_Material_Table *-- Scene_Material : table
-    Scene_Material *-- Xray_Material : xray
     Scene ..> Xray_Mesh : makes
     Xray_Setup ..> Xray_Beam : makes
     Xray_Setup ..> Xray_Detector : makes

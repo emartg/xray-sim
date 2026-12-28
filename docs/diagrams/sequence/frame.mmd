@@ -9,13 +9,14 @@ config:
     mirrorActors: false
 ---
 %% One frame of the Engine's main loop (Core::run at the pinned v0.10.0) and where the simulator acts in it: the Engine polls the events
-%% (its mouse camera moves the view while the simulator enables it), the GUI is built (Simulator_Gui::draw, which keeps the Engine's nodes
+%% (its mouse camera moves the view while the simulator enables it), the GUI is built (Simulator_Gui::draw, which reads or adds a model that the user opens, keeps the Engine's nodes
 %% in step with the scene, computes the X-ray image when something changed, enables the mouse camera only over the 3D view, and places the
 %% tube display), then the Engine processes the pick of a click, draws the scene and the GUI, and swaps the buffers.
 sequenceDiagram
     participant Core as Engine<br/>Core
     participant Renderer as Engine<br/>GLFW_Renderer
     participant Gui as Simulator_Gui
+    participant Model as Model_Window
     participant View as Xray_View
     participant Adapter as Gvxr_Adapter
     participant Gvxr as gVirtualXRay
@@ -25,20 +26,24 @@ sequenceDiagram
         Core->>Renderer: frame_start_config()
         Renderer->>Renderer: poll_io_events()<br/>a click queues a pick, a drag or<br/>the wheel moves the camera if enabled
         Renderer->>Gui: build_gui(): draw()
-        Gui->>Gui: draw_scene_window()<br/>nodes follow the scene
+        Gui->>Model: draw()
+        opt opening a model
+            Model->>Model: Model_Loader::read() or add()<br/>once the window says so
+        end
+        Gui->>Gui: draw_scene_window()<br/>nodes, materials, transform
         Gui->>View: draw()
-        View->>View: update_scene()<br/>material, transform
+        View->>View: update_scene()<br/>meshes, materials, transforms
         View->>View: draw_setup_window()<br/>apply_setup() on a change
         opt something changed
-            View->>Adapter: update_beam(), update_detector(), ...
+            View->>Adapter: add_mesh(), remove_mesh(), set_mesh_*(),<br/>update_beam(), update_detector()
             View->>Adapter: compute_image(image)
             Adapter->>Gvxr: computeImage()<br/>inside the OpenGL state guard
             Gvxr-->>Adapter: energy per pixel (getFBO)
             Adapter-->>View: Xray_Image
             View->>View: mirror, convert_to_grey()<br/>upload the texture
         end
-        View->>View: draw_window()<br/>the X-ray window, and in the<br/>single view draw_background()
-        Gui->>Gui: update_camera()<br/>the mouse camera enabled<br/>only over the 3D view
+        View->>View: draw_window()<br/>and in the single view,<br/>draw_background()
+        Gui->>Gui: update_camera()<br/>only over the 3D view
         Gui->>Tube: update(setup, is_shown, style)
         Renderer->>Renderer: process_pending_pick()<br/>selects the clicked node
         Core->>Renderer: render_scene(): the nodes

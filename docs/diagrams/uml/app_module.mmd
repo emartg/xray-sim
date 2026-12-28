@@ -10,15 +10,15 @@ config:
   class:
     useMaxWidth: false
 ---
-%% Module: app (src/app, the executable XRSim). Details the blocks main, Simulator_Gui, and Xray_View of architecture_overview; its block
-%% "Scene views" is detailed by scene_views. The classes of the Engine and of the other modules are reference blocks with only the members
-%% that this module uses. The seven test runners of Simulator_Gui are one line, and so are the timers of Xray_View.
+%% Module: app (src/app, the executable XRSim). Details the blocks main, Simulator_Gui, and Xray_View of architecture_overview; its blocks
+%% "Scene views" and "Model opening" are detailed by scene_views and model_opening. The classes of the Engine and of the other modules are reference blocks with only the members
+%% that this module uses. The eleven test runners of Simulator_Gui are one line, and so are the timers of Xray_View.
 classDiagram
     direction TB
     class main {
         <<app functions>>
         +main(argc, argv) int
-        +parse_command_line(...) bool
+        +parse_command_line(...) optional~Command_Line~
         +parse_view(...) optional~Camera_Pose~
     }
     class Simulator_Gui {
@@ -27,7 +27,9 @@ classDiagram
         -beam_click_test_pose : Camera_Pose
         +draw()
         +set_node_ids(node_ids)
+        +load_model(path, unit) string
         -draw_scene_window()
+        -draw_materials(object_index)
         -update_camera()
         -run_*_test()
     }
@@ -38,6 +40,7 @@ classDiagram
         -tube_style : Tube_Display_Style
         -image : Xray_Image
         -display_settings : Xray_Display_Settings
+        -applied_objects : vector~Applied_Object~
         -is_single_view, is_tube_shown : bool
         -timings and stage times
         +draw()
@@ -45,7 +48,10 @@ classDiagram
         +get_setup() Xray_Setup
         +get_tube_style() Tube_Display_Style
         +get_is_single_view(), set_is_single_view(...)
+        +get_part_warnings(object_id) vector~string~
         -apply_setup(should_recreate)
+        -add_object_meshes(adapter, object_index) string
+        -make_part_mesh(...) string
         -compute()
         -find_geometry_problem(setup) string
         -draw_background()
@@ -55,6 +61,12 @@ classDiagram
         Scene_Builder
         Scene_Sync
         Tube_Display
+    }
+    class Model_Opening["Model opening"] {
+        <<app>>
+        Model_Window
+        Model_Loader
+        Model_Geometry
     }
     class Gui_Layer {
         <<Engine interface>>
@@ -71,7 +83,9 @@ classDiagram
         <<scene>>
         +get_objects()
         +set_object_position(...)
-        +set_object_material(...)
+        +set_part_material(...), set_object_material(...)
+        +find_object_around_point(...)
+        +find_object_not_in_front(...)
     }
     class Xray_Setup {
         <<scene>>
@@ -85,13 +99,12 @@ classDiagram
     }
     class Xray_Display {
         <<display functions>>
-        +find_reference_value(...)
         +convert_to_grey(...)
         +get_texture_corners(...)
     }
     class Gvxr_Adapter {
         <<xray>>
-        +initialise(...), add_mesh(...)
+        +initialise(...), add_mesh(...), remove_mesh(...)
         +update_beam(...), update_detector(...)
         +set_mesh_transform(...), set_mesh_material(...)
         +compute_image(image)
@@ -104,6 +117,7 @@ classDiagram
     Simulator_Gui o-- Scene : shares
     Simulator_Gui *-- Scene_Views : owns Scene_Sync, Tube_Display
     Simulator_Gui *-- Xray_View : owns
+    Simulator_Gui *-- Model_Opening : owns Model_Window
     Simulator_Gui ..> Camera_Pose : poses of the checks
     Simulator_Gui ..> Engine : mouse camera, selection
     Xray_View *-- Xray_Setup : owns

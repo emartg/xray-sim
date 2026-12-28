@@ -1,0 +1,132 @@
+---
+config:
+  layout: elk
+  fontFamily: "Segoe UI, Arial, sans-serif"
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#44546a"
+    edgeLabelBackground: "#ffffff"
+  class:
+    useMaxWidth: false
+---
+%% Module: app (src/app). Details the block "Model opening" of architecture_overview and of app_module: the classes that open a model file. The
+%% window (or the option --model) reads a file with the Engine and adds the model to the scene with its node, which keeps the geometry; the
+%% X-ray view reads the mesh of each part from that node. The other classes are reference blocks with only the members that these use.
+classDiagram
+    direction TB
+    class Simulator_Gui {
+        <<app>>
+        +load_model(path, unit) string
+        -model_window : unique_ptr~Model_Window~
+    }
+    class Model_Window {
+        <<app>>
+        -stage : Stage
+        -model : Read_Model
+        -are_objects_kept : bool
+        +draw()
+        +open_file_dialog()
+        +choose_file(path)
+        +start_reading(), start_adding(), cancel()
+        +set_unit(millimetres)
+        +set_are_objects_kept(are_kept)
+    }
+    class Stage {
+        <<enumeration>>
+        IDLE
+        BIG_FILE
+        READING
+        READ
+        ADDING
+        FAILED
+    }
+    class Model_Loader {
+        <<app>>
+        +WARNING_BYTES : double = 2.0e9$
+        +read(path)$ Read_Model
+        +add(scene_sync, model)$ Model_Load
+        +load(scene_sync, path, unit)$ Model_Load
+        +estimate_bytes(path)$ double
+        +find_unit(symbol)$ optional~float~
+        +get_default_unit(path)$ float
+    }
+    class Read_Model {
+        <<app>>
+        +error : string
+        +node : shared_ptr~Node~
+        +object : Scene_Object
+        +triangle_count : size_t
+        +seconds : double
+    }
+    class Model_Load {
+        <<app>>
+        +error : string
+        +object_id : uint64_t
+    }
+    class Model_Geometry {
+        <<app>>
+        +compute_bounds(node)$ Object_Bounds
+        +count_triangles(node)$ size_t
+        +convert_part(node, part_index, unit)$ Mesh_Conversion
+    }
+    class Xray_View {
+        <<app>>
+        -make_part_mesh(...) string
+    }
+    class Scene_Sync {
+        <<app>>
+        +add_model(object, node) uint64_t
+        +update()
+    }
+    class Scene {
+        <<scene>>
+        +remove_object(index)
+        +make_file_part(name)$ Object_Part
+        +get_size(object)$ array~float, 3~
+    }
+    class Mesh_Converter {
+        <<scene>>
+        +convert(vertices, floats, indices, unit)$ Mesh_Conversion
+    }
+    class Mesh_Conversion {
+        <<scene>>
+        +error : string
+        +mesh : Xray_Mesh
+        +report : Mesh_Report
+    }
+    class Mesh_Report {
+        <<scene>>
+        +source_vertex_count, vertex_count : size_t
+        +triangle_count, empty_triangle_count : size_t
+        +open_edge_count : size_t
+        +volume : double
+        +is_closed() bool
+    }
+    class Engine {
+        <<Engine>>
+        Assimp_Model: reads the file
+        Node: get_meshes()
+        Mesh: get_vertices(), get_geometry()
+        Material: get_name(), set_name()
+        Selection_Manager: set_selected_node_id()
+    }
+
+    Simulator_Gui *-- Model_Window : owns
+    Simulator_Gui ..> Model_Loader : --model
+    Model_Window --> Stage : stage
+    Model_Window *-- Read_Model : model
+    Model_Window ..> Model_Loader : reads, adds
+    Model_Window --> Scene : removes the others
+    Model_Loader ..> Read_Model : makes
+    Model_Loader ..> Model_Load : makes
+    Model_Loader ..> Model_Geometry : bounds, triangles
+    Model_Loader ..> Scene_Sync : add_model
+    Model_Loader ..> Scene : parts, size
+    Model_Loader ..> Engine : Assimp_Model
+    Xray_View --> Scene_Sync : node of a model
+    Xray_View ..> Model_Geometry : convert_part
+    Model_Geometry ..> Mesh_Converter : converts
+    Model_Geometry ..> Engine : meshes
+    Mesh_Converter ..> Mesh_Conversion : makes
+    Mesh_Conversion *-- Mesh_Report : report

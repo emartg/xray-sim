@@ -21,11 +21,12 @@ classDiagram
         +get_version()$ string
         +run_self_check()$ string
         +initialise(beam, detector) string
-        +add_mesh(mesh) string
+        +add_mesh(mesh, mesh_id) string
+        +remove_mesh(mesh_id) string
         +update_beam(beam) string
         +update_detector(detector) string
-        +set_mesh_transform(index, matrix) string
-        +set_mesh_material(index, material) string
+        +set_mesh_transform(mesh_id, matrix) string
+        +set_mesh_material(mesh_id, material) string
         +reset_timings()
         +compute_image(image) string
         +get_is_initialised() bool
@@ -37,11 +38,17 @@ classDiagram
         +detector : XRayDetector
         +beam : XRayBeam
         +renderer : XRayRenderer
-        +meshes : vector~PolygonMesh~
-        +nodes : vector~SceneGraphNode~
+        +meshes : vector~Mesh~
+        +next_mesh_id : uint32_t
         +width, height : unsigned
         +is_initialised : bool
         +timings : Xray_Timings
+    }
+    class Mesh {
+        <<xray, private>>
+        +id : uint32_t
+        +geometry : unique_ptr~PolygonMesh~
+        +node : unique_ptr~SceneGraphNode~
     }
     class Xray_Material {
         <<xray type>>
@@ -72,6 +79,7 @@ classDiagram
         <<xray type>>
         +width, height : unsigned
         +pixels : vector~float~
+        +beam_value : float
     }
     class Xray_Timings {
         <<xray type>>
@@ -86,8 +94,8 @@ classDiagram
         XRayDetector: setXrayPointSource(), setDetectorPosition()
         XRayDetector: setUpVector(), setNumberOfPixels()
         XRayDetector: setResolutionInUnitsOfLengthPerPixel()
-        XRayBeam: clear(), addChannelPerPixelAtSDD()
-        XRayRenderer: initialise(), addInnerSurface()
+        XRayBeam: clear(), addChannelPerPixelAtSDD(), getTotalEnergy()
+        XRayRenderer: initialise(), addInnerSurface(), removeInnerSurfaces()
         XRayRenderer: needUpdateSurfacePerMaterial()
         XRayRenderer: computeImage(), getFBO(), isReady()
         XRayRenderer: enableArtifactFilteringOnGPU(), release()
@@ -102,4 +110,5 @@ classDiagram
     Gvxr_Adapter ..> Xray_Image : compute_image
     Xray_Mesh *-- Xray_Material : material
     Implementation *-- Xray_Timings : timings
-    Implementation *-- gVirtualXRay : context, detector, beam, renderer, a mesh and a node per mesh
+    Implementation *-- Mesh : meshes
+    Implementation *-- gVirtualXRay : context, detector, beam, renderer, meshes, nodes
