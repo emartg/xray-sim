@@ -162,6 +162,19 @@ if(XRSIM_BUILD_TESTS)
 			TIMEOUT 300
 		)
 
+		# The same file in a zip file (.zae), which Assimp opens too: its size must be the same
+		execute_process(COMMAND ${CMAKE_COMMAND} -E tar cf tetrahedron.zae --format=zip tetrahedron.dae
+			WORKING_DIRECTORY ${TEST_MODELS_DIR}
+			COMMAND_ERROR_IS_FATAL ANY
+		)
+		add_test(NAME XRSim_Zipped_Collada_Model_Test COMMAND XRSim --frames 2 --model ${TEST_MODELS_DIR}/tetrahedron.zae)
+		set_tests_properties(XRSim_Zipped_Collada_Model_Test PROPERTIES
+			LABELS smoke
+			PASS_REGULAR_EXPRESSION "1 part, 4 triangles, 6 by 4 by 2 cm"
+			FAIL_REGULAR_EXPRESSION "[[]ERROR"
+			TIMEOUT 300
+		)
+
 		add_test(NAME XRSim_Xray_Self_Test COMMAND XRSim --frames 3 --xray-self-test)
 		set_tests_properties(XRSim_Xray_Self_Test PROPERTIES
 			LABELS smoke

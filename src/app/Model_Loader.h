@@ -67,8 +67,8 @@ public:
 	// Returns the length in millimetres of a unit, given by its symbol ("mm", "cm", or "m"), or nothing for another text
 	static std::optional<float> find_unit(std::string_view symbol);
 
-	// Returns the unit to take for a file when nobody says it, in millimetres: the metre for glTF, as its standard says, and for Collada,
-	// because Assimp applies the unit of the file and gives its geometry in metres; and the millimetre for the other formats, because
-	// medical models usually have it
+	// Returns the unit to take for a file when nobody says it, in millimetres: the metre for glTF, as its standard says, and for Collada
+	// (.dae, and .zae in a zip file), because Assimp applies the unit of the file and gives its geometry in metres; and the millimetre for
+	// the other formats, because medical models usually have it
 	static float get_default_unit(std::string_view path);
 };

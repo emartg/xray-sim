@@ -1456,8 +1456,8 @@ void Simulator_Gui::run_model_file_test()
 	if (Model_Loader::find_unit("mm") != 1.0f || Model_Loader::find_unit("cm") != 10.0f || Model_Loader::find_unit("m") != 1000.0f ||
 		Model_Loader::find_unit("km") || Model_Loader::get_default_unit("folder.obj/model.GLB") != 1000.0f ||
 		Model_Loader::get_default_unit("model.gltf") != 1000.0f || Model_Loader::get_default_unit("model.DAE") != 1000.0f ||
-		Model_Loader::get_default_unit("model.stl") != 1.0f || Model_Loader::get_default_unit("model.fbx") != 1.0f ||
-		Model_Loader::get_default_unit("model") != 1.0f)
+		Model_Loader::get_default_unit("model.zae") != 1000.0f || Model_Loader::get_default_unit("model.stl") != 1.0f ||
+		Model_Loader::get_default_unit("model.fbx") != 1.0f || Model_Loader::get_default_unit("model") != 1.0f)
 	{
 		fail("A unit of the model files is not right");
 		return;
