@@ -119,10 +119,23 @@ jobs:
         run: git submodule update --init --depth 1 -- engine gvirtual-xray
 
       - name: Set up the MSVC developer environment
+        # the commands of the build instructions, with the latest Visual Studio of the runner image. Every step is a new process, so
+        # the variables that they set or change (the PATH is one of them) are written for the next steps
         if: matrix.toolchain == 'msvc'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
+        shell: pwsh
+        run: |
+          $before = @{}
+          Get-ChildItem Env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "No Visual Studio with the C++ tools was found" }
+          Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
+          # the next steps need the compiler and the version of its tools, which is part of the key of the vcpkg binary cache
+          $cl = Get-Command cl -ErrorAction SilentlyContinue
+          if (-not $cl -or -not $env:VCToolsVersion) { throw "The developer environment of $vsPath did not load" }
+          $changed = Get-ChildItem Env: | Where-Object { $before[$_.Name] -cne $_.Value }
+          $changed | ForEach-Object { "$($_.Name)=$($_.Value)" } | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Output "Compiler: $($cl.Source)" "Variables: $($changed.Name -join ', ')"
 
       - name: Set up the MinGW toolchain
         if: matrix.toolchain == 'mingw'
