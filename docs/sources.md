@@ -31,7 +31,9 @@ it here too.
 
 ## Resources
 
-(None yet: the demo assets of the simulator will live in `resources/`.)
+The demo assets of the simulator will live in `resources/`. No model file is part of the repository yet, but a picture of one is:
+
+- **Chest model** in `docs/images/gui/chest_model.png`. Made from subject s1384 of the "Small subset of TotalSegmentator Dataset 2.0.1", by Jakob Wasserthal, University Hospital Basel: [doi 10.5281/zenodo.10047263](https://doi.org/10.5281/zenodo.10047263), license [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); its paper: [doi 10.1148/ryai.230024](https://doi.org/10.1148/ryai.230024). Modified: cut to the chest, its structures joined in six parts, the soft tissue added from the scan, the lungs left empty, and the surfaces made and smoothed. Neither the author nor the hospital made, checked, or supports the simulator.
 
 ## Placeholders
 

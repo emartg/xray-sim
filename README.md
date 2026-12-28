@@ -22,6 +22,10 @@ It allows radiology professionals and students to test X-ray scanning and imagin
 | ![The X-ray window](docs/images/gui/xray_window.png) | ![The X-ray setup window](docs/images/gui/xray_setup_window.png) |
 | *The X-ray image of the four objects, computed by gVirtualXRay on the Engine's OpenGL context (80 keV, 256 by 128 pixels of 2 mm, logarithmic scale).* | *The setup of the beam and the detector: the energy, the free position and direction of the tube, the source-to-detector distance, the pixels, and the time of each stage of the last image.* |
 
+![A model of a chest and its X-ray image](docs/images/gui/chest_model.png)
+
+*A model file with six parts, one for each material of the file, turned upright and seen from the back in the 3D view, with its X-ray image (80 keV, 300 by 300 pixels of 2 mm, logarithmic scale, negative). The bones are calcium and the other parts water; the lungs are left empty. Chest model made from subject s1384 of the TotalSegmentator dataset (J. Wasserthal, University Hospital Basel, [doi 10.5281/zenodo.10047263](https://doi.org/10.5281/zenodo.10047263)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), modified. The model is not part of this repository.*
+
 The captures were taken on a virtual display with software OpenGL (Mesa), so the times that they show are longer than on a graphics card.
 
 ## Repository Structure
@@ -32,7 +36,7 @@ The captures were taken on a virtual display with software OpenGL (Mesa), so the
 - `tests/`: the tests of the simulator's libraries and of its build.
 - `cmake/`: the vcpkg triplets of the MinGW presets and of the continuous integration, and the check that the submodules are at the commits that the repository records.
 - `CHANGELOG.md`: the changes of the project, version by version.
-- `docs/`: documentation (the build instructions, the [limitations](docs/limitations.md), the credits of the third-party libraries and resources, the captures of the program, in `docs/images/`, and the diagrams, in `docs/diagrams/`, whose [README](docs/diagrams/README.md) says how they are rendered and checked).
+- `docs/`: documentation (the build instructions, the [limitations and known issues](docs/limitations.md), the credits of the third-party libraries and resources, the captures of the program, in `docs/images/`, and the diagrams, in `docs/diagrams/`, whose [README](docs/diagrams/README.md) says how they are rendered and checked).
 
 The simulator depends on the engine and on gVirtualXRay. The engine never depends on, or mentions, the simulator or gVirtualXRay. The [architecture overview](docs/diagrams/uml/architecture_overview.png) shows the modules of the simulator and how they use the two, and the [diagrams' index](docs/diagrams/README.md) lists the diagram of each module.
 
@@ -46,20 +50,34 @@ git clone --recurse-submodules https://github.com/emartg/xray-sim.git
 
 If the repository was cloned without `--recurse-submodules`, run `git submodule update --init --recursive`. The engine's resources are large (hundreds of megabytes), so the first clone takes a while.
 
+## Opening a Model
+
+![The window that opens a model](docs/images/gui/open_model_window.png)
+
+1. Press `Open model...` in the `Scene` window and choose the file: OBJ, STL, PLY, glTF, FBX, or another format that the engine reads. The program does not answer while it reads a big one.
+2. Check the unit. Most files do not say it, so the window shows the size of the model in centimetres for the one that you choose.
+3. Press `Add to the scene`. The model takes the place of the objects, or is added beside them with `Keep the current objects`, and it is selected.
+4. Turn it if it lies down: in many medical models the Z axis points up, and a rotation of -90 degrees about X stands them up.
+5. Choose the material of each part in the list of the `Scene` window, one by one or all together. A part whose name in the file is exactly the one of a material (`Water`, `Aluminium`, `Iron`, or `Bone (calcium)`) starts with it, and the others start as water, marked as assumed.
+
+`XRSim --model FILE --model-unit mm` opens a file at the start (`mm`, `cm`, or `m`).
+
+**What a model needs for a right image:** closed surfaces whose triangles face outwards, parts that do not overlap, a material of its own for each part in the file, and about 500 bytes of memory for each triangle. A chest of 2.4 million triangles in OBJ takes 6 seconds and 1.25 GB to open in Release, on a computer with an Intel Core i7-10700, 16 GB, and an NVIDIA GeForce GTX 1660 SUPER. [docs/limitations.md](docs/limitations.md#model-files) has the details.
+
 ## Status
 
-Early prototype, released as the pre-release v0.2.0 (see the [changelog](CHANGELOG.md)). The simulator is built on the engine and on gVirtualXRay, and it already connects them: it shows a scene of simple shapes (a sphere of water, a rotated cube of aluminium, a cylinder of bone, and a small sphere of iron) drawn by the engine, and the X-ray image of the same scene, which gVirtualXRay computes. The image is shown in a window beside the normal view, or as the whole window. A second window sets the energy of the beam (a single energy: the beam is monochromatic, a simplification of the prototype), the position of the X-ray tube and where it points (the detector follows the beam, at a distance that can be set, and can be turned about it), and the number of pixels and the pixel size of the detector, and the image is computed again when a value changes. These controls, like the ones of the objects, are free geometry: their limits only keep the scene valid and are not tied to a medical limit. The normal view also shows the X-ray tube, the detector plate at its real size, and the edges and the volume of the beam, which follow the setup; each of them can be hidden, coloured, and made transparent, and their sizes changed. The mouse moves the camera of the normal view: a drag with the right button turns it about the selected object (or about the centre of the scene when nothing is selected), a drag with the middle button moves it across the view, and the wheel brings it closer or farther (from 5 cm to 50 m); the option `--view` sets where it starts. A click on an object in the normal view selects it, and the `Scene` window then shows its data and lets you change its material and its position, rotation, and scale, which the X-ray image follows. The button `Open model...` of the same window opens a model file (OBJ, STL, PLY, glTF, or another format that the engine reads): it shows the parts, the triangles, and the size of the model for the unit that you choose, and then the model takes the place of the objects, or is added beside them. The option `--model` opens one at the start. Each part of a model has its own material, which the `Scene` window lists and lets you change, one by one or all together. A part whose name in the file is exactly the one of a material of the simulator (`Water`, `Aluminium`, `Iron`, or `Bone (calcium)`) starts with it, and the others start as water, which the window marks as assumed. The scale of the image can be linear or logarithmic, and negative, and the image can be seen from the detector (looking back at the source, as the first 3D view looks) or from the source (looking along the beam, the mirror image).
+Early prototype, released as the pre-release v0.2.0 (see the [changelog](CHANGELOG.md)). The simulator is built on the engine and on gVirtualXRay, and it already connects them: it shows a scene of simple shapes (a sphere of water, a rotated cube of aluminium, a cylinder of bone, and a small sphere of iron) drawn by the engine, and the X-ray image of the same scene, which gVirtualXRay computes. The image is shown in a window beside the normal view, or as the whole window. A second window sets the energy of the beam (a single energy: the beam is monochromatic, a simplification of the prototype), the position of the X-ray tube and where it points (the detector follows the beam, at a distance that can be set, and can be turned about it), and the number of pixels and the pixel size of the detector, and the image is computed again when a value changes. These controls, like the ones of the objects, are free geometry: their limits only keep the scene valid and are not tied to a medical limit. The normal view also shows the X-ray tube, the detector plate at its real size, and the edges and the volume of the beam, which follow the setup; each of them can be hidden, coloured, and made transparent, and their sizes changed. The mouse moves the camera of the normal view: a drag with the right button turns it about the selected object (or about the centre of the scene when nothing is selected), a drag with the middle button moves it across the view, and the wheel brings it closer or farther (from 5 cm to 50 m); the option `--view` sets where it starts. A click on an object in the normal view selects it, and the `Scene` window then shows its data and lets you change its material and its position, rotation, and scale, which the X-ray image follows. The same window opens [model files](#opening-a-model). The scale of the image can be linear or logarithmic, and negative, and the image can be seen from the detector (looking back at the source, as the first 3D view looks) or from the source (looking along the beam, the mirror image).
 
 The simulator is built and tested on Linux (GCC and Clang) and on Windows (MinGW and MSVC), and CMake checks that the two submodules are at the commits that the repository records. The engine is pinned at its v0.10.0, and the next version moves to its v0.11.0. The medical features (exam types, patients, exposure, image quality, dose, and exercises) are not designed yet. See [docs/build_instructions.md](docs/build_instructions.md) to build and run it.
 
-Known issues of the model files:
+The main limits today, all of them explained in [docs/limitations.md](docs/limitations.md) with what to do:
 
-- A file with an object made only of lines or points can end the program without a message, because of an error in the engine's v0.10.0. An object that mixes lines or points with triangles does not end it, but the triangles that come after the first line or point are wrong, and the size of the model can be too large. The engine's next version, v0.11.0, corrects both.
-- The program does not answer while it reads a big model, which can take several seconds, and the window says so.
-- The X-ray image needs closed surfaces. The simulator warns about the parts that are open or inside out, and shows them, but it does not repair them: the image is wrong where a ray goes through an opening, so it depends on how the model is turned. [docs/limitations.md](docs/limitations.md) explains the warning and what to do.
-- Where two parts overlap, both attenuate the beam: an organ inside a body adds to it, and does not replace it.
-
-gVXR's own known issues ([docs/limitations.md of its v0.1.0](https://github.com/emartg/gvirtual-xray/blob/v0.1.0/docs/limitations.md)) do not concern the simulator, which uses only its core library and saves no image; its prebuilt xraylib limits the simulator to Windows and Linux on x86-64.
+- The image has one energy, a point source, and an ideal detector: no spectrum, no scatter, and no noise.
+- There are four materials (water, aluminium, iron, and calcium for the bones), and parts that overlap are added.
+- A model needs closed surfaces: the simulator warns about the parts that are open or inside out, whose image is wrong, and does not repair them.
+- A model file with lines or points can end the program, because of an error of the engine's v0.10.0 that its v0.11.0 corrects.
+- Nothing can be saved, and there is no undo.
+- It runs on Windows and Linux on x86-64, with OpenGL 4.5.
 
 ## Assets and Credits
 
