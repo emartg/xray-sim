@@ -34,8 +34,7 @@ The image is the part of the beam that crosses the objects without interacting, 
 ### Formats, Units, and Parts
 
 - **Formats.** OBJ, STL, PLY, glTF (`.gltf` and `.glb`), FBX, Collada (`.dae`), and 3DS files were opened with the right size. The file dialog also lists `.blend`, and shows any other file with the filter `.*`: the engine reads the formats that its import library, Assimp, knows.
-- **The unit is yours to check.** Most formats do not say it, and the simulator does not read it from the ones that do. A glTF file starts in metres and the others in millimetres; the window that opens a model shows the size for each unit, and the option `--model` needs `--model-unit` for another one. Two formats often need a change:
-  - **Collada (`.dae`): choose metres.** The import library has already brought the file to metres, whatever its unit was, so in millimetres it is a thousand times too small.
+- **The unit is yours to check.** Most formats do not say it, and the simulator does not read it from the ones that do. A glTF file and a Collada one (`.dae`) start in metres, and the others in millimetres: glTF is always in metres, and the import library brings a Collada file to metres, whatever its unit was. The window that opens a model shows the size for each unit, and the option `--model` needs `--model-unit` for another one. One format often needs a change:
   - **FBX: try centimetres,** the usual unit of this format.
 - **A part for each material of the file,** and not for each of its objects: two organs with the same material are one part. An STL or a PLY file is one part.
 - **Not used:** the colours and the textures of the file (each part has the colour of its X-ray material in the 3D view, and the image only depends on the material), its animations, its cameras, and its lights.

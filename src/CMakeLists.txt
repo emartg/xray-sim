@@ -138,6 +138,30 @@ if(XRSIM_BUILD_TESTS)
 			TIMEOUT 300
 		)
 
+		# Test of the option --model with a Collada file and without --model-unit: a closed tetrahedron of 6 by 4 by 2 cm, whose file says
+		# that it is in centimetres. Assimp brings such a file to metres, so the size is right only if the simulator takes it in metres
+		file(WRITE ${TEST_MODELS_DIR}/tetrahedron.dae [[<?xml version="1.0"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit name="centimeter" meter="0.01"/><up_axis>Y_UP</up_axis></asset>
+<library_geometries><geometry id="shape"><mesh>
+<source id="points"><float_array id="values" count="12">0 0 0 6 0 0 0 4 0 0 0 2</float_array>
+<technique_common><accessor source="#values" count="4" stride="3">
+<param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="corners"><input semantic="POSITION" source="#points"/></vertices>
+<triangles count="4"><input semantic="VERTEX" source="#corners" offset="0"/><p>0 2 1 0 1 3 0 3 2 1 2 3</p></triangles>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="scene"><node><instance_geometry url="#shape"/></node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>
+]])
+		add_test(NAME XRSim_Collada_Model_Test COMMAND XRSim --frames 2 --model ${TEST_MODELS_DIR}/tetrahedron.dae)
+		set_tests_properties(XRSim_Collada_Model_Test PROPERTIES
+			LABELS smoke
+			PASS_REGULAR_EXPRESSION "1 part, 4 triangles, 6 by 4 by 2 cm"
+			FAIL_REGULAR_EXPRESSION "[[]ERROR"
+			TIMEOUT 300
+		)
+
 		add_test(NAME XRSim_Xray_Self_Test COMMAND XRSim --frames 3 --xray-self-test)
 		set_tests_properties(XRSim_Xray_Self_Test PROPERTIES
 			LABELS smoke
