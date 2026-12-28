@@ -189,8 +189,9 @@ namespace
 
 	// The model files of the tests, in a temporary folder that is removed with the object: two closed spheres of 2 cm of radius and of two
 	// materials, 8 cm apart, in millimetres and more than 3 m away from the origin; the same two, the first one with the name of a material
-	// of the simulator; one of them alone, in centimetres; and a box of 3 by 4 by 5 cm without its lid, in centimetres. The name of the
-	// folder has letters that are not in ASCII, as the one of a user can have
+	// of the simulator; one of them alone, in centimetres; a box of 3 by 4 by 5 cm without its lid, in centimetres; and a tetrahedron of 6
+	// by 4 by 2 cm in a Collada file, which says that it is in millimetres. The name of the folder has letters that are not in ASCII, as
+	// the one of a user can have
 	class Model_Test_Files
 	{
 	public:
@@ -222,7 +223,22 @@ namespace
 				std::ofstream box{ folder / "open_box.obj" };
 				box << "v 0 0 0\nv 3 0 0\nv 3 4 0\nv 0 4 0\nv 0 0 5\nv 3 0 5\nv 3 4 5\nv 0 4 5\n"
 					   "f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 1 5 8 4\n";
-				are_written = are_written && materials.flush() && box.flush();
+				std::ofstream collada{ folder / "tetrahedron.dae" };
+				collada << R"(<?xml version="1.0"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit name="millimeter" meter="0.001"/><up_axis>Y_UP</up_axis></asset>
+<library_geometries><geometry id="shape"><mesh>
+<source id="points"><float_array id="values" count="12">0 0 0 60 0 0 0 40 0 0 0 20</float_array>
+<technique_common><accessor source="#values" count="4" stride="3">
+<param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="corners"><input semantic="POSITION" source="#points"/></vertices>
+<triangles count="4"><input semantic="VERTEX" source="#corners" offset="0"/><p>0 2 1 0 1 3 0 3 2 1 2 3</p></triangles>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="scene"><node><instance_geometry url="#shape"/></node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>
+)";
+				are_written = are_written && materials.flush() && box.flush() && collada.flush();
 			}
 			catch (const std::exception&)
 			{
@@ -1439,7 +1455,8 @@ void Simulator_Gui::run_model_file_test()
 	// the units: the ones of the option --model-unit, and the one of each format
 	if (Model_Loader::find_unit("mm") != 1.0f || Model_Loader::find_unit("cm") != 10.0f || Model_Loader::find_unit("m") != 1000.0f ||
 		Model_Loader::find_unit("km") || Model_Loader::get_default_unit("folder.obj/model.GLB") != 1000.0f ||
-		Model_Loader::get_default_unit("model.gltf") != 1000.0f || Model_Loader::get_default_unit("model.stl") != 1.0f ||
+		Model_Loader::get_default_unit("model.gltf") != 1000.0f || Model_Loader::get_default_unit("model.DAE") != 1000.0f ||
+		Model_Loader::get_default_unit("model.stl") != 1.0f || Model_Loader::get_default_unit("model.fbx") != 1.0f ||
 		Model_Loader::get_default_unit("model") != 1.0f)
 	{
 		fail("A unit of the model files is not right");
@@ -1622,25 +1639,29 @@ void Simulator_Gui::run_model_window_test()
 		case 4: // Escape left the window, and freed the model
 			if (model_window->get_stage() != Stage::IDLE || model.node || !is_as_was)
 				return finish("Escape did not leave the window, or the model was not freed");
+			return model_window->choose_file(test.files.get_path("tetrahedron.dae"));
+		case 5: // a Collada file in millimetres, which the Engine gives in metres: its unit starts as the metre, with the right size
+			if (model_window->get_stage() != Stage::READ || !is_as_was || !has_size({ 6.0f, 4.0f, 2.0f }))
+				return finish("The Collada file was not read, or it does not start with its size");
 			return model_window->choose_file(spheres);
-		case 5: // read again: its parts have the same names, and its unit is the one of the format again
+		case 6: // read again: its parts have the same names, and its unit is the one of the format again
 			if (model_window->get_stage() != Stage::READ || !is_as_was || !has_part_names(model.object) || !has_size({ 12.0f, 4.0f, 4.0f }))
 				return finish("The file that is read again does not give the same parts and size, or the scene changed");
 			return model_window->start_adding();
-		case 6: // in place of the objects, and selected
+		case 7: // in place of the objects, and selected
 			if (model_window->get_stage() != Stage::IDLE || !was_shown || objects.size() != 1 || !has_part_names(objects[0]) ||
 				objects[0].file_path != spheres || scene_sync->get_selected_object() != std::size_t{ 0 } ||
 				!is_image_of_spheres(*xray_view, glm::vec3{ 0.0f }, WATER_ATTENUATION, WATER_ATTENUATION) ||
 				xray_view->get_part_warnings(objects[0].id) != std::vector<std::string>(2))
 				return finish("The model did not take the place of the objects, or its image is not right");
 			return model_window->choose_file(test.files.get_path("open_box.obj"));
-		case 7: // a model with an open surface, beside the other one, in the unit that the user gives
+		case 8: // a model with an open surface, beside the other one, in the unit that the user gives
 			if (model_window->get_stage() != Stage::READ || !has_size({ 0.3f, 0.4f, 0.5f }))
 				return finish("The open box was not read");
 			model_window->set_unit(10.0f);
 			model_window->set_are_objects_kept(true);
 			return model_window->start_adding();
-		case 8:
+		case 9:
 		{
 			model_window->set_are_objects_kept(false);
 			const std::vector<std::string> warnings =

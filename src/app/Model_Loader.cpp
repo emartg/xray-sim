@@ -198,5 +198,5 @@ std::optional<float> Model_Loader::find_unit(std::string_view symbol)
 float Model_Loader::get_default_unit(std::string_view path)
 {
 	const std::string extension = get_extension(path);
-	return extension == ".gltf" || extension == ".glb" ? 1000.0f : 1.0f;
+	return extension == ".gltf" || extension == ".glb" || extension == ".dae" ? 1000.0f : 1.0f;
 }

@@ -120,11 +120,12 @@ private:
 
 	// Checks the window that opens a model file, through the methods that its buttons call: a big file waits for the user; a file that does
 	// not exist leaves the scene as it was, and so does a model that is read and left with Escape, a key that the Engine must not see; the
-	// window says that it is loading before it reads; the size follows the unit; a file that is read again gives its parts the same names;
-	// and the model takes the place of the objects, or is added beside them, and is selected, with the right X-ray image and with the
-	// warnings of an open surface. On Windows it also checks that the file dialog opens a folder whose name is not in ASCII. Each call does
-	// the next step when the window is ready, so the check takes several frames. Runs after run_model_file_test (--model-test), and puts
-	// the objects back. It prints the result with the format of the Engine
+	// window says that it is loading before it reads; the size follows the unit, which starts as the one of the format, the metre for a
+	// Collada file; a file that is read again gives its parts the same names; and the model takes the place of the objects, or is added
+	// beside them, and is selected, with the right X-ray image and with the warnings of an open surface. On Windows it also checks that the
+	// file dialog opens a folder whose name is not in ASCII. Each call does the next step when the window is ready, so the check takes
+	// several frames. Runs after run_model_file_test (--model-test), and puts the objects back. It prints the result with the format of
+	// the Engine
 	void run_model_window_test();
 
 	// Checks that a click in the 3D view selects an object: the first call queues a click at the centre of the window, where the default
