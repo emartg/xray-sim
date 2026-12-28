@@ -1,5 +1,6 @@
 ---
 config:
+  layout: elk
   fontFamily: "Segoe UI, Arial, sans-serif"
   theme: base
   themeVariables:
@@ -8,38 +9,48 @@ config:
     edgeLabelBackground: "#ffffff"
   flowchart:
     curve: linear
+    wrappingWidth: 400
 ---
 %% The data of the simulator and their units, from the scene and the X-ray setup (centimetres, degrees, keV) to the two views: the Engine's
 %% 3D view (in centimetres too: Scene_Builder::build sets the Engine's unit with set_units_per_metre(100)) and the X-ray image
-%% (gVirtualXRay works in millimetres). Each arrow names the function that converts, as written in src/.
+%% (gVirtualXRay works in millimetres). The geometry of a model stays in the Engine's node, in the unit of its file, and the X-ray view reads
+%% it from there. Each arrow names the function that converts, as written in src/.
 flowchart TB
-    Scene["<b>Scene</b><br/>objects: shape, position,<br/>rotation, scale, material<br/><i>cm, degrees</i>"]
+    File["<b>Model file</b><br/>OBJ, STL, PLY, glTF, ...<br/><i>mm, cm, or m</i>"]
+    Scene["<b>Scene</b><br/>objects: shape or model,<br/>position, rotation, scale,<br/>material of each part<br/><i>cm, degrees</i>"]
     Setup["<b>Xray_Setup</b><br/>source, yaw, pitch, roll,<br/>distance, pixels, energy<br/><i>cm, degrees, keV</i>"]
-    Nodes["<b>Engine nodes</b><br/>the objects<br/><i>cm</i>"]
+    Nodes["<b>Engine nodes</b><br/>the objects, a mesh for<br/>each part of a model<br/><i>placed in cm</i>"]
     TubeNodes["<b>Engine nodes</b><br/>tube, plate, beam<br/><i>cm</i>"]
     View3D["<b>3D view</b><br/>drawn by the Engine"]
     Meshes["<b>Xray_Mesh</b> and transforms<br/><i>mm</i>, compound, density"]
     BeamDetector["<b>Xray_Beam</b>, <b>Xray_Detector</b><br/><i>mm, keV</i>"]
     Adapter["<b>Gvxr_Adapter</b><br/>gVirtualXRay on the<br/>Engine's OpenGL context"]
-    Image["<b>Xray_Image</b><br/>energy per pixel"]
+    subgraph Screen["From the image to the screen (Xray_View)"]
+    direction LR
+    Image["<b>Xray_Image</b><br/>energy per pixel,<br/>and of the beam"]
     Grey["<b>grey values</b><br/>0 to 255"]
     Texture["<b>OpenGL texture</b><br/>X-ray window,<br/>or the single view"]
+    end
 
-    Scene -- "Scene_Builder::build, Scene_Sync<br/>(x 1)" --> Nodes
+    File -- "Model_Loader::read<br/>geometry, unit of the file" --> Nodes
+    File -- "Model_Loader::add<br/>unit, bounds, parts" --> Scene
+    Scene -- "Scene_Builder, Scene_Sync<br/>(x 1, and the unit of a file)" --> Nodes
+    Nodes -- "models: Model_Geometry,<br/>Mesh_Converter (to mm)" --> Meshes
     Setup -- "Tube_Display::update<br/>(x 1)" --> TubeNodes
     Nodes --> View3D
     TubeNodes --> View3D
-    Scene -- "make_xray_local_meshes,<br/>get_xray_transform (x 10)" --> Meshes
+    Scene -- "shapes: make_xray_local_mesh,<br/>all: get_xray_transform<br/>(x 10)" --> Meshes
     Setup -- "make_beam, make_detector<br/>(x 10)" --> BeamDetector
-    Meshes -- "add_mesh, set_mesh_transform" --> Adapter
+    Meshes -- "add_mesh, remove_mesh,<br/>set_mesh_transform, set_mesh_material" --> Adapter
     BeamDetector -- "initialise, update_beam,<br/>update_detector" --> Adapter
-    Adapter -- "compute_image" --> Image
-    Image -- "mirror, find_reference_value,<br/>Xray_Display::convert_to_grey" --> Grey
-    Grey -- "upload, drawn with<br/>get_texture_corners" --> Texture
+    Adapter -- "compute_image" --> Screen
+    Image -- "mirror,<br/>convert_to_grey<br/>(relative to<br/>the beam)" --> Grey
+    Grey -- "upload,<br/>drawn with<br/>get_texture_corners" --> Texture
 
     classDef data fill:#d9eaf7,stroke:#1f4e79,stroke-width:2px,color:#111
     classDef engine fill:#ede7f6,stroke:#5e35b1,stroke-width:2px,color:#111
     classDef xray fill:#e8f4e8,stroke:#388e3c,stroke-width:2px,color:#111
-    class Scene,Setup data
+    style Screen fill:#ffffff,stroke:#388e3c,stroke-dasharray:4 4,color:#111
+    class File,Scene,Setup data
     class Nodes,TubeNodes,View3D engine
     class Meshes,BeamDetector,Adapter,Image,Grey,Texture xray

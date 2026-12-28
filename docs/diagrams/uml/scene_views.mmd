@@ -20,17 +20,23 @@ classDiagram
         +NEAR_PLANE : float = 1$
         +FAR_PLANE : float = 10000$
         +build(scene, engine, start_view)$ vector~uint32_t~
+        +add_object_node(object, engine)$ uint32_t
+        +add_object_node(object, node, engine)$ uint32_t
+        +set_node_transform(node, transform)$
         +set_node_colour(node, colour)$
-        +get_node_colour(engine, node)$ array~float, 4~
+        +set_part_colour(engine, node, part_index, colour)$
+        +get_node_colour(engine, node, mesh_index)$ array~float, 4~
     }
     class Scene_Sync {
         <<app>>
-        -node_ids : vector~uint32_t~
-        -applied_state : vector~Applied_State~
+        -object_nodes : vector~Object_Node~
+        -are_nodes_set : bool
         +set_node_ids(ids)
+        +add_model(object, node) uint64_t
         +update()
         +get_selected_object() optional~size_t~
         +get_node_id(object_index) uint32_t
+        +get_node(object_index) shared_ptr~Node~
     }
     class Tube_Display {
         <<app>>
@@ -60,8 +66,10 @@ classDiagram
     }
     class Scene {
         <<scene>>
-        +get_objects()
+        +get_objects(), add_object(object)
+        +find_object_index(object_id)
         +remove_object(index)
+        +make_geometry_transform(object)$
     }
     class Xray_Setup {
         <<scene>>
@@ -86,21 +94,22 @@ classDiagram
         <<Engine>>
         Scene_Manager: set_camera(), set_units_per_metre()
         Camera: set_clip_planes()
-        Node_Manager: add_node(), get_node_by_id()
-        Selection_Manager: get_selected_node_id()
+        Node_Manager: add_node(), get_node_by_id(), remove_node_by_id()
+        Selection_Manager: get_selected_node_id(), delete_selected()
         Node: set_position(), set_scale()
         Node: set_rotation(), set_rotation_in_euler_angles()
         Node: set_material_override(), set_is_visible()
         Node: set_is_selectable(), set_is_deletable()
-        Material: get_color(), get_opacity()
+        Mesh: set_material()
+        Material: set_parameter(), get_color(), get_opacity()
     }
 
     Scene_Builder ..> Scene : reads
     Scene_Builder ..> Camera_Pose : start view
     Scene_Builder ..> Engine : creates the nodes
-    Scene_Sync o-- Scene : follows, removes
-    Scene_Sync ..> Engine : updates the nodes
-    Scene_Sync ..> Scene_Builder : set_node_colour
+    Scene_Sync o-- Scene : follows, adds, removes
+    Scene_Sync ..> Engine : finds, removes nodes
+    Scene_Sync ..> Scene_Builder : nodes, colours
     Tube_Display ..> Xray_Setup : places from
     Tube_Display ..> Tube_Display_Style : applies
     Tube_Display ..> Shape_Factory : shapes

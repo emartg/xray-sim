@@ -18,10 +18,9 @@ classDiagram
     class Xray_Display {
         <<display functions>>
         +DECADES : float = 2$
-        +find_reference_value(image)$ float
-        +get_transmission(value, reference)$ float
+        +get_transmission(value, beam_value)$ float
         +get_grey_value(transmission, settings)$ uint8_t
-        +convert_to_grey(image, reference, settings)$ vector~uint8_t~
+        +convert_to_grey(image, settings)$ vector~uint8_t~
         +get_texture_corners(settings)$ array~float, 4~
     }
     class Xray_Display_Settings {
@@ -39,6 +38,7 @@ classDiagram
         <<xray type>>
         +width, height : unsigned
         +pixels : vector~float~
+        +beam_value : float
     }
 
     Xray_Display ..> Xray_Display_Settings : reads
