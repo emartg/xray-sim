@@ -7,6 +7,8 @@ config:
     fontSize: 16px
     lineColor: "#44546a"
     edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
   class:
     useMaxWidth: false
 ---
@@ -159,3 +161,19 @@ classDiagram
     Scene ..> Xray_Mesh : makes
     Xray_Setup ..> Xray_Beam : makes
     Xray_Setup ..> Xray_Detector : makes
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #c9a227'><span style='color:#fff2cc'>███</span></span>&nbsp; <b>Scene</b> (objects, materials, X-ray setup)<br/><span style='border:1px solid #3d9a9a'><span style='color:#dcf0f0'>███</span></span>&nbsp; <b>Helpers</b> (no OpenGL context)<br/><span style='border:1px solid #8c8c8c'><span style='color:#f2f2f2'>███</span></span>&nbsp; <b>Data</b> (plain types and settings)<br/><span style='border:1px dashed #8c8c8c'><span style='color:#ffffff'>███</span></span>&nbsp; <b>Detailed in another diagram</b><br/><br/><b>Arrows</b><br/>• filled diamond: owns<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
+    style Scene fill:#fff2cc,stroke:#c9a227,stroke-width:2px
+    style Scene_Object fill:#fff2cc,stroke:#c9a227
+    style Object_Part fill:#fff2cc,stroke:#c9a227
+    style Object_Bounds fill:#f2f2f2,stroke:#8c8c8c
+    style Geometry_Transform fill:#f2f2f2,stroke:#8c8c8c
+    style Shape_Type fill:#f2f2f2,stroke:#8c8c8c
+    style Shape_Data fill:#f2f2f2,stroke:#8c8c8c
+    style Shape_Factory fill:#dcf0f0,stroke:#3d9a9a
+    style Scene_Material_Table fill:#fff2cc,stroke:#c9a227
+    style Scene_Material fill:#fff2cc,stroke:#c9a227
+    style Xray_Setup fill:#fff2cc,stroke:#c9a227
+    style Camera_Pose fill:#f2f2f2,stroke:#8c8c8c
+    style Xray_Mesh fill:#f2f2f2,stroke:#8c8c8c,stroke-dasharray:6 4
+    style Xray_Beam fill:#f2f2f2,stroke:#8c8c8c,stroke-dasharray:6 4
+    style Xray_Detector fill:#f2f2f2,stroke:#8c8c8c,stroke-dasharray:6 4
