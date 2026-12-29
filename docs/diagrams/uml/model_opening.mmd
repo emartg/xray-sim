@@ -7,6 +7,8 @@ config:
     fontSize: 16px
     lineColor: "#44546a"
     edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
   class:
     useMaxWidth: false
 ---
@@ -118,6 +120,8 @@ classDiagram
     Model_Window *-- Read_Model : model
     Model_Window ..> Model_Loader : reads, adds
     Model_Window --> Scene : removes the others
+    Model_Window --> Scene_Sync : updates
+    Model_Window ..> Engine : selects the model
     Model_Loader ..> Read_Model : makes
     Model_Loader ..> Model_Load : makes
     Model_Loader ..> Model_Geometry : bounds, triangles
@@ -130,3 +134,18 @@ classDiagram
     Model_Geometry ..> Engine : meshes
     Mesh_Converter ..> Mesh_Conversion : makes
     Mesh_Conversion *-- Mesh_Report : report
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #c2557f'><span style='color:#fbe4ef'>███</span></span>&nbsp; <b>Application</b> (the program and its windows)<br/><span style='border:1px solid #c9a227'><span style='color:#fff2cc'>███</span></span>&nbsp; <b>Scene</b> (objects, materials, X-ray setup)<br/><span style='border:1px solid #3d9a9a'><span style='color:#dcf0f0'>███</span></span>&nbsp; <b>Helpers</b> (no OpenGL context)<br/><span style='border:1px solid #8c8c8c'><span style='color:#f2f2f2'>███</span></span>&nbsp; <b>Data</b> (plain types and settings)<br/><span style='border:1px solid #9c7f4f'><span style='color:#efe6d8'>███</span></span>&nbsp; <b>Other repositories</b> (the Engine, gVirtualXRay)<br/><span style='border:1px dashed #8c8c8c'><span style='color:#ffffff'>███</span></span>&nbsp; <b>Detailed in another diagram</b><br/><br/><b>Arrows</b><br/>• filled diamond: owns<br/>• plain arrow: refers to<br/>• dashed arrow: uses"
+    style Simulator_Gui fill:#fbe4ef,stroke:#c2557f,stroke-dasharray:6 4
+    style Model_Window fill:#fbe4ef,stroke:#c2557f
+    style Stage fill:#f2f2f2,stroke:#8c8c8c
+    style Model_Loader fill:#fbe4ef,stroke:#c2557f,stroke-width:2px
+    style Read_Model fill:#f2f2f2,stroke:#8c8c8c
+    style Model_Load fill:#f2f2f2,stroke:#8c8c8c
+    style Model_Geometry fill:#fbe4ef,stroke:#c2557f
+    style Xray_View fill:#fbe4ef,stroke:#c2557f,stroke-dasharray:6 4
+    style Scene_Sync fill:#fbe4ef,stroke:#c2557f,stroke-dasharray:6 4
+    style Scene fill:#fff2cc,stroke:#c9a227,stroke-dasharray:6 4
+    style Mesh_Converter fill:#dcf0f0,stroke:#3d9a9a
+    style Mesh_Conversion fill:#f2f2f2,stroke:#8c8c8c
+    style Mesh_Report fill:#f2f2f2,stroke:#8c8c8c
+    style Engine fill:#efe6d8,stroke:#9c7f4f

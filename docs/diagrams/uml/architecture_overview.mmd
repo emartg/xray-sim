@@ -7,6 +7,8 @@ config:
     fontSize: 16px
     lineColor: "#44546a"
     edgeLabelBackground: "#ffffff"
+    noteBkgColor: "#ffffff"
+    noteBorderColor: "#8c8c8c"
   class:
     useMaxWidth: false
 ---
@@ -80,7 +82,7 @@ classDiagram
     }
     class Gui_Layer {
         <<Engine interface>>
-        +draw()
+        +draw()*
     }
     class Engine {
         <<Engine>>
@@ -100,7 +102,7 @@ classDiagram
     main ..> Engine : creates Core and GLFW_Renderer
     main ..> Simulator_Gui : creates
     Simulator_Gui ..|> Gui_Layer : realizes
-    Engine o-- Gui_Layer : draws each frame
+    Engine *-- Gui_Layer : owns, draws each frame
     Simulator_Gui *-- Scene_Views : owns Scene_Sync, Tube_Display
     Simulator_Gui *-- Xray_View : owns
     Simulator_Gui *-- Model_Opening : owns Model_Window
@@ -119,3 +121,16 @@ classDiagram
     XRSim_Scene ..> Xray_Types : makes
     XRSim_Display ..> Xray_Types : reads Xray_Image
     Gvxr_Adapter ..> gVirtualXRay : wraps, privately
+    note "<b>Colors of the blocks</b><br/><span style='border:1px solid #c2557f'><span style='color:#fbe4ef'>███</span></span>&nbsp; <b>Application</b> (the program and its windows)<br/><span style='border:1px solid #c9a227'><span style='color:#fff2cc'>███</span></span>&nbsp; <b>Scene</b> (objects, materials, X-ray setup)<br/><span style='border:1px solid #4a7ab0'><span style='color:#dbe9f6'>███</span></span>&nbsp; <b>X-ray computation</b> (the adapter)<br/><span style='border:1px solid #3d9a9a'><span style='color:#dcf0f0'>███</span></span>&nbsp; <b>Helpers</b> (no OpenGL context)<br/><span style='border:1px solid #8c8c8c'><span style='color:#f2f2f2'>███</span></span>&nbsp; <b>Data</b> (plain types and settings)<br/><span style='border:1px solid #9c7f4f'><span style='color:#efe6d8'>███</span></span>&nbsp; <b>Other repositories</b> (the Engine, gVirtualXRay)<br/><br/><b>Arrows</b><br/>• dashed, hollow triangle: implements<br/>• filled diamond: owns<br/>• hollow diamond: shares<br/>• dashed arrow: uses"
+    style main fill:#fbe4ef,stroke:#c2557f
+    style Simulator_Gui fill:#fbe4ef,stroke:#c2557f,stroke-width:2px
+    style Model_Opening fill:#fbe4ef,stroke:#c2557f
+    style Scene_Views fill:#fbe4ef,stroke:#c2557f
+    style Xray_View fill:#fbe4ef,stroke:#c2557f
+    style XRSim_Scene fill:#fff2cc,stroke:#c9a227
+    style XRSim_Display fill:#dcf0f0,stroke:#3d9a9a
+    style Gvxr_Adapter fill:#dbe9f6,stroke:#4a7ab0
+    style Xray_Types fill:#f2f2f2,stroke:#8c8c8c
+    style Gui_Layer fill:#efe6d8,stroke:#9c7f4f
+    style Engine fill:#efe6d8,stroke:#9c7f4f
+    style gVirtualXRay fill:#efe6d8,stroke:#9c7f4f
